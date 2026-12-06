@@ -1,4 +1,5 @@
 import { settings } from './store.js';
+import { speakGemini, stopGemini, geminiVoiceAvailable } from './tts.js';
 
 let voice = null;
 function pickVoice() {
@@ -21,28 +22,44 @@ export function hasCzechVoice() { return !!(voice || pickVoice()); }
 let gen = 0;
 export const speechGen = () => gen;
 
-export function speak(text, { slow = false, delay = 0, onlyIfGen } = {}) {
-  if (!('speechSynthesis' in window) || !text) return Promise.resolve();
-  if (onlyIfGen != null && onlyIfGen !== gen) return Promise.resolve();
-  const my = ++gen;
+function deviceSpeak(text, slow, my) {
+  if (!('speechSynthesis' in window)) return Promise.resolve();
   const busy = speechSynthesis.speaking || speechSynthesis.pending;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/_+/g, ' … '));
+  const u = new SpeechSynthesisUtterance(text);
   u.lang = 'cs-CZ';
   if (voice || pickVoice()) u.voice = voice;
   const base = settings.get().rate || 0.9;
   u.rate = slow ? Math.max(0.5, base - 0.35) : base;
   // Android Chrome sometimes ignores speak() right after cancel(), so wait a moment.
-  const wait = Math.max(delay, busy ? 120 : 0);
   return new Promise(res => {
     u.onend = res; u.onerror = res;
     const go = () => { if (my === gen) speechSynthesis.speak(u); else res(); };
-    wait ? setTimeout(go, wait) : go();
+    busy ? setTimeout(go, 120) : go();
   });
+}
+
+export function speak(text, { slow = false, delay = 0, onlyIfGen } = {}) {
+  if (!text) return Promise.resolve();
+  if (onlyIfGen != null && onlyIfGen !== gen) return Promise.resolve();
+  const my = ++gen;
+  stopGemini();
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  const clean = text.replace(/_+/g, ' … ');
+  const run = async () => {
+    if (my !== gen) return;
+    if (geminiVoiceAvailable()) {
+      try { await speakGemini(clean, { slow, isCurrent: () => my === gen }); return; }
+      catch (e) { if (my !== gen) return; console.warn('Gemini voice failed, using tablet voice:', e.message); }
+    }
+    return deviceSpeak(clean, slow, my);
+  };
+  return delay ? new Promise(r => setTimeout(r, delay)).then(run) : run();
 }
 
 export function stopSpeaking() {
   gen++;
+  stopGemini();
   const g = gen;
   if ('speechSynthesis' in window) { speechSynthesis.cancel(); setTimeout(() => { if (g === gen && speechSynthesis.speaking) speechSynthesis.cancel(); }, 150); }
 }

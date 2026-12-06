@@ -6,6 +6,7 @@ import { mountChat, errorText } from './chat.js';
 import { SCENARIOS, testKey, detectModel, activeModel } from './jana.js';
 import { importPack, getManifest, clearBooks, pageList, storageInfo, BOOK_NAMES } from './books.js';
 import { speak, stopSpeaking, hasCzechVoice, canListen } from './speech.js';
+import { VOICES } from './tts.js';
 
 const view = document.getElementById('view');
 const topTitle = document.getElementById('topTitle');
@@ -331,14 +332,31 @@ async function settingsScreen() {
     h('p', { class: 'sub', style: 'margin-top:10px' }, 'На бесплатном тарифе Google может использовать разговоры для улучшения своих моделей, поэтому личные данные Оле лучше не рассказывать.'));
 
   v.append(h('h2', {}, '3. Голос'));
+  const sample = 'Dobrý den, jak se máte? Já jsem Olga a dnes si spolu budeme povídat česky.';
+  const voiceRow = h('div', { class: 'scen' });
+  const drawVoices = () => {
+    const cur = settings.get();
+    voiceRow.replaceChildren(...VOICES.map(vc => h('button', {
+      style: cur.geminiVoice === vc.id ? 'border-width:2.5px;border-color:var(--ink)' : null,
+      onclick: () => { settings.set({ geminiVoice: vc.id, voiceMode: 'gemini' }); modeSel(); drawVoices(); speak(sample); },
+    }, h('b', {}, vc.id + (cur.geminiVoice === vc.id ? ' ✓' : '')), h('span', {}, vc.ru))));
+  };
+  const modeG = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'gemini' }); modeSel(); } });
+  const modeD = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'device' }); modeSel(); } });
+  const modeSel = () => { const m = settings.get().voiceMode; modeG.checked = m === 'gemini'; modeD.checked = m !== 'gemini'; voiceRow.hidden = m !== 'gemini'; };
   const auto = h('input', { type: 'checkbox', checked: s.autoSpeak, onchange: () => settings.set({ autoSpeak: auto.checked }) });
   const rate = h('input', { type: 'range', min: '0.6', max: '1.2', step: '0.05', value: String(s.rate), oninput: () => settings.set({ rate: parseFloat(rate.value) }) });
   put(v,
-    h('label', { class: 'row', style: 'gap:10px' }, auto, 'Оля читает свои ответы вслух'),
-    h('div', { class: 'field' }, h('label', {}, 'Скорость речи'), rate),
-    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => speak('Dobrý den, jak se máte? Dnes se budeme učit česky.') }, 'Проверить голос')),
-    h('p', { class: 'sub' }, hasCzechVoice() ? 'Чешский голос найден.' : 'Чешский голос не найден. В Android: Настройки → Синтез речи → Google → Установить голосовые данные → Čeština.'),
+    h('label', { class: 'row', style: 'gap:10px' }, modeG, 'Живой голос Gemini (нужен интернет и ключ)'),
+    h('label', { class: 'row', style: 'gap:10px' }, modeD, 'Голос планшета (работает без интернета)'),
+    h('p', { class: 'sub' }, 'Нажми на голос, чтобы послушать и выбрать. Первый раз фраза озвучивается 1–3 секунды, потом сохраняется на планшете и играет сразу. Если бесплатный лимит закончится или пропадёт интернет, приложение само переключится на голос планшета.'),
+    voiceRow,
+    h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, auto, 'Оля читает свои ответы вслух'),
+    h('div', { class: 'field' }, h('label', {}, 'Скорость голоса планшета'), rate),
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => speak(sample) }, 'Проверить голос')),
+    h('p', { class: 'sub' }, hasCzechVoice() ? 'Чешский голос планшета найден.' : 'Чешский голос планшета не найден. В Android: Настройки → Синтез речи → Google → Установить голосовые данные → Čeština.'),
     h('p', { class: 'sub' }, canListen ? 'Распознавание речи доступно.' : 'Распознавание речи недоступно в этом браузере — открой приложение в Chrome.'));
+  modeSel(); drawVoices();
 
   v.append(h('h2', {}, '4. Прогресс'));
   const resetMsg = h('div');
