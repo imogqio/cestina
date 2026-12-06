@@ -170,8 +170,15 @@ textarea.textin{min-height:120px;border:1.5px solid var(--ink-2);border-radius:v
 .bubble .corr .pen{font-family:var(--hand);font-size:25px;color:var(--red);line-height:1.2}
 .bubble .corr .why{font-size:16px;color:var(--ink-2);font-family:var(--sans)}
 .bubble .tools{display:flex;gap:8px;margin-top:8px}
-.composer{position:sticky;bottom:0;background:var(--paper);border-top:1.5px solid var(--line);padding:12px 0;display:flex;gap:12px;align-items:center}
+.composer-wrap{position:sticky;bottom:0;background:var(--paper);border-top:1.5px solid var(--line);padding:10px 0 12px;z-index:5}
+.composer{display:flex;gap:12px;align-items:flex-end}
 .composer .textin{font-size:20px}
+textarea.chat-in{flex:1;resize:none;overflow-y:auto;line-height:1.4;min-height:52px;max-height:180px;border:1.5px solid var(--ink-2);border-radius:var(--r);padding:10px 12px;background:#fff}
+textarea.chat-in[readonly]{background:var(--red-bg);border-color:var(--red)}
+.icon-btn.big.send.ready{background:var(--ink);color:var(--paper)}
+.icon-btn.big.done{background:var(--green);border-color:var(--green);color:var(--paper)}
+.rec-hint{display:flex;align-items:center;gap:8px;font-family:var(--sans);font-size:15px;color:var(--red);margin-bottom:8px}
+.rec-hint .dot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:pulse 1.2s infinite;flex:none}
 .typing{font-family:var(--hand);font-size:24px;color:var(--pencil)}
 .scen{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:14px 0}
 .scen button{text-align:left;padding:14px 16px;border:1.5px solid var(--ink-2);border-radius:var(--r);background:var(--paper);cursor:pointer;min-height:84px}

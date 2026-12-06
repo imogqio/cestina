@@ -14,6 +14,7 @@ export const icons = {
   rule: s('<path d="M6 3h12v18H6z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h3"/>'),
   play: s('<path d="M7 5l12 7-12 7z"/>'),
   check: s('<path d="M5 12l5 5 9-10"/>'),
+  x: s('<path d="M6 6l12 12M18 6L6 18"/>'),
   zoom: s('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/><path d="M11 8v6M8 11h6"/>'),
   translate: s('<path d="M4 6h9"/><path d="M8.5 4v2"/><path d="M11 6c-1 4-4 7-7 8"/><path d="M6 9c1 2 3 4 6 5"/><path d="M13 20l4-9 4 9"/><path d="M14.5 17h5"/>'),
 };

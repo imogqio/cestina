@@ -96,6 +96,69 @@ export function listen({ onInterim } = {}) {
   return { promise, stop: () => { try { rec.stop(); } catch {} } };
 }
 
+// Long dictation: keeps listening through pauses until done() or cancel() is called.
+// Android stops recognition after each pause, so we quietly start it again and
+// collect the text of every piece. onText(fullText) is called as she speaks.
+export function listenLong({ onText, onError } = {}) {
+  if (!SR) { onError && onError(new Error('no-sr')); return { done: () => Promise.resolve(''), cancel() {} }; }
+  stopSpeaking();
+  let committed = '';
+  let piece = '';
+  let active = true;
+  let finishResolve = null;
+  let rec = null;
+  let fails = 0;
+  const full = () => (committed + ' ' + piece).replace(/\s+/g, ' ').trim();
+
+  function startPiece() {
+    rec = new SR();
+    rec.lang = 'cs-CZ';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    piece = '';
+    rec.onresult = (e) => {
+      let t = '';
+      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+      piece = t;
+      fails = 0;
+      onText && onText(full());
+    };
+    rec.onerror = (e) => {
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        active = false; onError && onError(new Error('not-allowed'));
+      } else if (e.error !== 'no-speech' && e.error !== 'aborted') {
+        fails++;
+      }
+    };
+    rec.onend = () => {
+      committed = full();
+      piece = '';
+      if (finishResolve) { const r = finishResolve; finishResolve = null; r(committed); return; }
+      if (active && fails < 5) setTimeout(() => { if (active) { try { startPiece(); } catch { active = false; } } }, 150);
+      else if (active) { active = false; onError && onError(new Error('sr-error')); }
+    };
+    rec.start();
+  }
+  startPiece();
+
+  return {
+    // Stops listening and returns everything she said.
+    done() {
+      active = false;
+      return new Promise(res => {
+        finishResolve = res;
+        try { rec.stop(); } catch { res(full()); }
+        setTimeout(() => { if (finishResolve) { finishResolve = null; res(full()); } }, 1500);
+      });
+    },
+    cancel() {
+      active = false; finishResolve = null;
+      try { rec.abort(); } catch {}
+    },
+  };
+}
+
 // --- text comparison helpers ---
 export function stripDiacritics(s) {
   return s.normalize('NFD').replace(/[̀-ͯ]/g, '');

@@ -1,6 +1,6 @@
 import { h } from './exercises.js';
 import { icons } from './icons.js';
-import { speak, listen, canListen, stopSpeaking } from './speech.js';
+import { speak, listenLong, canListen, stopSpeaking } from './speech.js';
 import { janaReply, janaSummary } from './jana.js';
 import { settings, mistakes } from './store.js';
 
@@ -10,17 +10,23 @@ export function mountChat(el, scenario, { onEnd } = {}) {
   let destroyed = false;
   const log = h('div', { class: 'chat' });
   const typing = h('div', { class: 'typing', hidden: true }, 'Оля пишет…');
-  const inp = h('input', { class: 'textin', type: 'text', lang: 'cs', placeholder: 'Ответь по-чешски…', autocomplete: 'off', spellcheck: 'false' });
-  const sendBtn = h('button', { class: 'icon-btn', 'aria-label': 'Отправить', html: icons.send, onclick: () => send(inp.value) });
-  const mic = h('button', { class: 'icon-btn big', 'aria-label': 'Говорить', html: icons.mic, onclick: toggleMic });
+  const inp = h('textarea', { class: 'textin chat-in', rows: '1', lang: 'cs', placeholder: 'Ответь по-чешски…', autocomplete: 'off', spellcheck: 'false' });
+  const grow = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 180) + 'px'; sendBtn.classList.toggle('ready', !!inp.value.trim()); };
+  const sendBtn = h('button', { class: 'icon-btn big send', 'aria-label': 'Отправить', html: icons.send, onclick: () => send(inp.value) });
+  const mic = h('button', { class: 'icon-btn big', 'aria-label': 'Говорить', html: icons.mic, onclick: startRec });
+  const cancelBtn = h('button', { class: 'icon-btn big', 'aria-label': 'Отменить запись', html: icons.x, hidden: true, onclick: cancelRec });
+  const doneBtn = h('button', { class: 'icon-btn big done', 'aria-label': 'Готово', html: icons.check, hidden: true, onclick: doneRec });
+  const recHint = h('div', { class: 'rec-hint', hidden: true }, h('span', { class: 'dot' }), 'Слушаю… Говори спокойно, паузы не страшны. ✓ — готово, ✕ — отменить.');
   if (!canListen) mic.hidden = true;
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') send(inp.value); });
+  inp.addEventListener('input', grow);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(inp.value); } });
   const endBtn = h('button', { class: 'btn', onclick: finish }, 'Закончить и разобрать ошибки');
-  const composer = h('div', { class: 'composer' }, mic, inp, sendBtn);
-  el.append(log, typing, composer, h('div', { class: 'row', style: 'margin-top:12px' }, endBtn));
+  const composer = h('div', { class: 'composer' }, mic, cancelBtn, inp, sendBtn, doneBtn);
+  const composerWrap = h('div', { class: 'composer-wrap' }, recHint, composer);
+  el.append(log, typing, composerWrap, h('div', { class: 'row', style: 'margin-top:12px' }, endBtn));
 
   if (!settings.get().apiKey) {
-    composer.hidden = true; endBtn.hidden = true;
+    composerWrap.hidden = true; endBtn.hidden = true;
     el.prepend(h('div', { class: 'card' },
       h('p', {}, 'Чтобы говорить с Олей, нужен бесплатный ключ Gemini. Его один раз вводят в настройках.'),
       h('a', { class: 'btn primary', href: '#/nastaveni' }, 'Открыть настройки')));
@@ -55,7 +61,7 @@ export function mountChat(el, scenario, { onEnd } = {}) {
   async function send(text) {
     text = (text || '').trim();
     if (!text || busy) return;
-    busy = true; inp.value = ''; sendBtn.disabled = true;
+    busy = true; inp.value = ''; grow(); sendBtn.disabled = true;
     const mine = addMe(text);
     history.push({ role: 'me', text });
     typing.hidden = false;
@@ -73,26 +79,45 @@ export function mountChat(el, scenario, { onEnd } = {}) {
     } catch (e) {
       history.pop(); // let her resend
       log.append(h('div', { class: 'err' }, errorText(e)));
-      inp.value = text;
+      inp.value = text; grow();
     } finally {
       busy = false; sendBtn.disabled = false; typing.hidden = true;
     }
   }
 
-  let rec = null;
-  async function toggleMic() {
-    if (rec) { rec.stop(); return; }
+  let rec = null, before = '';
+  function recMode(on) {
+    mic.hidden = on || !canListen; sendBtn.hidden = on;
+    cancelBtn.hidden = !on; doneBtn.hidden = !on; recHint.hidden = !on;
+    inp.readOnly = on;
+  }
+  function startRec() {
+    if (rec || busy) return;
     stopSpeaking();
-    mic.classList.add('rec'); mic.innerHTML = icons.stop;
-    rec = listen({ onInterim: t => { inp.value = t; } });
-    try {
-      const t = await rec.promise;
-      if (t) { inp.value = t; send(t); }
-    } catch (e) {
-      log.append(h('div', { class: 'err' }, e.message === 'not-allowed' ? 'Нет доступа к микрофону — разреши его в настройках браузера.' : 'Не получилось услышать — попробуй ещё раз или напиши.'));
-    } finally {
-      rec = null; mic.classList.remove('rec'); mic.innerHTML = icons.mic;
-    }
+    before = inp.value.trim();
+    recMode(true);
+    rec = listenLong({
+      onText: t => { inp.value = (before + ' ' + t).trim(); grow(); },
+      onError: e => {
+        rec = null; recMode(false);
+        log.append(h('div', { class: 'err' }, e.message === 'not-allowed' ? 'Нет доступа к микрофону — разреши его в настройках браузера.' : 'Не получилось услышать — попробуй ещё раз или напиши.'));
+      },
+    });
+  }
+  async function doneRec() {
+    if (!rec) return;
+    const r = rec; rec = null;
+    doneBtn.disabled = true;
+    const t = await r.done();
+    doneBtn.disabled = false;
+    inp.value = (before + ' ' + t).trim(); grow();
+    recMode(false);
+  }
+  function cancelRec() {
+    if (!rec) return;
+    rec.cancel(); rec = null;
+    inp.value = before; grow();
+    recMode(false);
   }
 
   async function finish() {
@@ -101,7 +126,7 @@ export function mountChat(el, scenario, { onEnd } = {}) {
       return;
     }
     stopSpeaking();
-    composer.hidden = true; endBtn.disabled = true; endBtn.textContent = 'Оля готовит разбор…';
+    cancelRec(); composerWrap.hidden = true; endBtn.disabled = true; endBtn.textContent = 'Оля готовит разбор…';
     try {
       const text = await janaSummary(scenario.prompt, history);
       endBtn.remove();
@@ -110,12 +135,12 @@ export function mountChat(el, scenario, { onEnd } = {}) {
         h('div', { class: 'summary' }, text)));
       onEnd && onEnd();
     } catch (e) {
-      composer.hidden = false; endBtn.disabled = false; endBtn.textContent = 'Закончить и разобрать ошибки';
+      composerWrap.hidden = false; endBtn.disabled = false; endBtn.textContent = 'Закончить и разобрать ошибки';
       log.append(h('div', { class: 'err' }, errorText(e)));
     }
   }
 
-  return { destroy() { destroyed = true; stopSpeaking(); rec && rec.stop(); } };
+  return { destroy() { destroyed = true; stopSpeaking(); rec && rec.cancel(); } };
 }
 
 function norm(s) { return s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim(); }
