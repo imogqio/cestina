@@ -1,10 +1,10 @@
 // All 24 lessons of "Česky krok za krokem 1". `ready` lessons have content files.
 export const LESSONS = [
   { n: 1, cz: 'Seznamujeme se', ru: 'Знакомимся', level: 'A1', ready: true },
-  { n: 2, cz: 'Kde je to?', ru: 'Где это?', level: 'A1' },
-  { n: 3, cz: 'Jídlo a pití', ru: 'Еда и напитки', level: 'A1' },
-  { n: 4, cz: 'Moje rodina', ru: 'Моя семья', level: 'A1' },
-  { n: 5, cz: 'Kdy je to?', ru: 'Когда это?', level: 'A1' },
+  { n: 2, cz: 'Kde je to?', ru: 'Где это?', level: 'A1', ready: true },
+  { n: 3, cz: 'Jídlo a pití', ru: 'Еда и напитки', level: 'A1', ready: true },
+  { n: 4, cz: 'Moje rodina', ru: 'Моя семья', level: 'A1', ready: true },
+  { n: 5, cz: 'Kdy je to?', ru: 'Когда это?', level: 'A1', ready: true },
   { n: 6, cz: 'Co jsi dneska dělal/a?', ru: 'Что ты сегодня делал(а)?', level: 'A1' },
   { n: 7, cz: 'Dům a byt', ru: 'Дом и квартира', level: 'A1' },
   { n: 8, cz: 'Plánujeme víkend', ru: 'Планируем выходные', level: 'A1' },
