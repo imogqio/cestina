@@ -339,6 +339,24 @@ async function settingsScreen() {
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => speak('Dobrý den, jak se máte? Dnes se budeme učit česky.') }, 'Проверить голос')),
     h('p', { class: 'sub' }, hasCzechVoice() ? 'Чешский голос найден.' : 'Чешский голос не найден. В Android: Настройки → Синтез речи → Google → Установить голосовые данные → Čeština.'),
     h('p', { class: 'sub' }, canListen ? 'Распознавание речи доступно.' : 'Распознавание речи недоступно в этом браузере — открой приложение в Chrome.'));
+
+  v.append(h('h2', {}, '4. Прогресс'));
+  const resetMsg = h('div');
+  const resetBox = h('div', { class: 'row' });
+  const askReset = () => {
+    resetBox.replaceChildren(
+      h('span', {}, 'Удалить все пройденные части и ошибки? Книги и ключ останутся.'),
+      h('button', { class: 'btn primary', style: 'background:var(--red);border-color:var(--red)', onclick: () => {
+        localStorage.removeItem('cz.progress.v1');
+        localStorage.removeItem('cz.mistakes.v1');
+        resetBox.replaceChildren(resetBtn);
+        resetMsg.replaceChildren(h('span', { class: 'ok-t' }, 'Прогресс удалён. Можно начинать сначала.'));
+      } }, 'Да, удалить'),
+      h('button', { class: 'btn', onclick: () => resetBox.replaceChildren(resetBtn) }, 'Отмена'));
+  };
+  const resetBtn = h('button', { class: 'btn', onclick: askReset }, 'Удалить весь прогресс');
+  resetBox.append(resetBtn);
+  v.append(h('p', { class: 'sub' }, 'Сбрасывает галочки у уроков, «Продолжить» и список ошибок.'), resetBox, resetMsg);
 }
 
 // ---------- Router ----------
