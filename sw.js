@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION after every change so the tablet updates.
-const VERSION = 'v9';
+const VERSION = 'v10';
 const FILES = [
   "./",
   "fonts/caveat-cyrillic-500-normal.woff2",

@@ -49,24 +49,25 @@ export async function clearTtsCache() {
 }
 
 // ---- model choice ----
-let ttsModel = null;
-async function pickModel(key) {
-  if (ttsModel) return ttsModel;
+let ttsModels = null;
+async function listModels(key) {
+  if (ttsModels) return ttsModels;
   const r = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': key } });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data?.error?.message || r.statusText), { status: r.status });
-  const names = (data.models || []).map(m => m.name.replace(/^models\//, '')).filter(n => /tts/.test(n) && /flash/.test(n));
+  const names = (data.models || []).map(m => m.name.replace(/^models\//, '')).filter(n => /tts/.test(n) && !/pro/.test(n));
   const score = n => {
     const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
     return v * 10 - (/preview/.test(n) ? 2 : 0) - (/lite/.test(n) ? 1 : 0);
   };
   names.sort((a, b) => score(b) - score(a));
-  if (!names.length) throw new Error('no-tts-model');
-  ttsModel = names[0];
-  return ttsModel;
+  if (!names.length) throw Object.assign(new Error('Для этого ключа нет моделей озвучки'), { status: 'no-model' });
+  ttsModels = names;
+  return names;
 }
 
-let coolUntil = 0; // after a limit error, use the tablet voice for a while
+let coolUntil = 0; // after a limit error, use the tablet voice for a short while
+export let lastTts = null; // { ok, model, error, status } — shown in Settings
 export const geminiVoiceAvailable = () => {
   const s = settings.get();
   return s.voiceMode === 'gemini' && !!s.apiKey && navigator.onLine && Date.now() > coolUntil;
@@ -80,35 +81,50 @@ function b64ToInt16(b64) {
   return new Int16Array(buf);
 }
 
-async function fetchAudio(text, slow, signal) {
-  const s = settings.get();
-  const voice = s.geminiVoice || 'Aoede';
-  const key = `${voice}|${slow ? 's' : 'n'}|${text}`;
-  const hit = await cacheGet(key);
-  if (hit) return hit;
-  const model = await pickModel(s.apiKey);
+async function requestAudio(model, text, slow, voice, key, signal) {
   const style = slow
     ? 'Přečti česky pomalu, zřetelně a s pauzami mezi slovy, jako učitelka češtiny:'
     : 'Přečti česky přirozeně, vlídně a v klidném tempu:';
   const r = await fetch(`${API}/models/${model}:generateContent`, {
     method: 'POST', signal,
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': s.apiKey },
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       contents: [{ parts: [{ text: `${style} ${text}` }] }],
       generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
     }),
   });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    if (r.status === 404) ttsModel = null;
-    throw Object.assign(new Error(data?.error?.message || r.statusText), { status: r.status });
-  }
+  if (!r.ok) throw Object.assign(new Error(data?.error?.message || r.statusText), { status: r.status, model });
   const part = data?.candidates?.[0]?.content?.parts?.find(p => p.inlineData);
-  if (!part) throw new Error('no-audio');
+  if (!part) throw Object.assign(new Error('модель не вернула звук'), { status: 'no-audio', model });
   const rate = parseInt((part.inlineData.mimeType.match(/rate=(\d+)/) || [])[1] || '24000', 10);
-  const out = { b64: part.inlineData.data, rate };
-  cachePut(key, out);
-  return out;
+  return { b64: part.inlineData.data, rate, model };
+}
+
+
+async function fetchAudio(text, slow, signal) {
+  const s = settings.get();
+  const voice = s.geminiVoice || 'Aoede';
+  const key = `${voice}|${slow ? 's' : 'n'}|${text}`;
+  const hit = await cacheGet(key);
+  if (hit) { lastTts = { ok: true, model: hit.model || '', cached: true }; return hit; }
+  const models = await listModels(s.apiKey);
+  let lastErr;
+  for (const m of models.slice(0, 4)) {
+    try {
+      const out = await requestAudio(m, text, slow, voice, s.apiKey, signal);
+      cachePut(key, out);
+      lastTts = { ok: true, model: m };
+      return out;
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      lastErr = e;
+      // Each model has its own free quota, so on a limit or refusal try the next one.
+      if (e.status === 404 || e.status === 400 || e.status === 403 || e.status === 429 || e.status === 503 || e.status === 'no-audio') continue;
+      break;
+    }
+  }
+  throw lastErr;
 }
 
 let current = null; // { src, ctrl }
@@ -126,13 +142,15 @@ export async function speakGemini(text, { slow = false, isCurrent = () => true }
   const ctrl = new AbortController();
   const me = { ctrl, src: null };
   current = me;
-  const timer = setTimeout(() => ctrl.abort(), 15000);
+  const timer = setTimeout(() => { me.timedOut = true; ctrl.abort(); }, 25000);
   let audio;
   try {
     audio = await fetchAudio(text, slow, ctrl.signal);
   } catch (e) {
-    if (e.status === 429 || e.status === 503) coolUntil = Date.now() + 60_000;
-    if (e.name === 'AbortError' && !isCurrent()) return; // stopped on purpose
+    if (e.name === 'AbortError' && !me.timedOut) return; // stopped on purpose
+    if (me.timedOut) { e = Object.assign(new Error('Google не ответил за 25 секунд'), { status: 'timeout' }); }
+    lastTts = { ok: false, status: e.status, model: e.model, error: e.message };
+    if (e.status === 429 || e.status === 503 || e.status === 'timeout') coolUntil = Date.now() + 20_000;
     throw e;
   } finally { clearTimeout(timer); }
   if (current !== me || !isCurrent()) return;
@@ -148,4 +166,12 @@ export async function speakGemini(text, { slow = false, isCurrent = () => true }
   me.src = src;
   await new Promise(res => { src.onended = res; src.start(); });
   if (current === me) current = null;
+}
+
+// For the Settings check: always tries Gemini (ignores the pause after errors) and reports what happened.
+export async function testGeminiVoice(text) {
+  coolUntil = 0;
+  lastTts = null;
+  try { await speakGemini(text); return lastTts || { ok: true }; }
+  catch (e) { return lastTts || { ok: false, status: e.status, error: e.message }; }
 }

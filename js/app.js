@@ -5,8 +5,8 @@ import { LESSONS, loadLesson } from '../lessons/index.js';
 import { mountChat, errorText } from './chat.js';
 import { SCENARIOS, testKey, detectModel, activeModel } from './jana.js';
 import { importPack, getManifest, clearBooks, pageList, storageInfo, BOOK_NAMES } from './books.js';
-import { speak, stopSpeaking, hasCzechVoice, canListen } from './speech.js';
-import { VOICES } from './tts.js';
+import { speak, speakDevice, stopSpeaking, hasCzechVoice, canListen } from './speech.js';
+import { VOICES, testGeminiVoice } from './tts.js';
 
 const view = document.getElementById('view');
 const topTitle = document.getElementById('topTitle');
@@ -338,9 +338,30 @@ async function settingsScreen() {
     const cur = settings.get();
     voiceRow.replaceChildren(...VOICES.map(vc => h('button', {
       style: cur.geminiVoice === vc.id ? 'border-width:2.5px;border-color:var(--ink)' : null,
-      onclick: () => { settings.set({ geminiVoice: vc.id, voiceMode: 'gemini' }); modeSel(); drawVoices(); speak(sample); },
+      onclick: () => { settings.set({ geminiVoice: vc.id, voiceMode: 'gemini' }); modeSel(); drawVoices(); checkVoice(); },
     }, h('b', {}, vc.id + (cur.geminiVoice === vc.id ? ' ✓' : '')), h('span', {}, vc.ru))));
   };
+  const voiceStatus = h('div', { style: 'margin:8px 0' });
+  async function checkVoice() {
+    if (settings.get().voiceMode !== 'gemini' || !settings.get().apiKey) {
+      voiceStatus.replaceChildren(h('span', { class: 'sub' }, 'Играет голос планшета.'));
+      speakDevice(sample); return;
+    }
+    voiceStatus.replaceChildren(h('span', { class: 'sub' }, 'Запрашиваю голос ' + settings.get().geminiVoice + ' у Google… (первый раз до 10–20 секунд)'));
+    const r = await testGeminiVoice(sample);
+    if (r && r.ok) {
+      voiceStatus.replaceChildren(h('span', { class: 'ok-t' }, `Играет живой голос ${settings.get().geminiVoice}` + (r.cached ? ' (из памяти планшета)' : '') + (r.model ? ` · ${r.model}` : '')));
+      return;
+    }
+    const why = !r ? '' : r.status === 429 ? 'Бесплатный лимит озвучки исчерпан: у Google это всего несколько фраз в минуту и ограниченное число в день. Подожди минуту и попробуй снова — уже озвученные фразы будут играть из памяти.'
+      : r.status === 'timeout' ? 'Google слишком долго отвечает. Попробуй ещё раз чуть позже.'
+      : r.status === 503 ? 'Серверы озвучки Google сейчас перегружены. Попробуй позже.'
+      : r.status === 'no-model' ? 'Для этого ключа Google не даёт моделей озвучки.'
+      : 'Ошибка Google.';
+    voiceStatus.replaceChildren(h('div', { class: 'err' }, 'Живой голос не сработал, поэтому играет голос планшета. ' + why));
+    if (r && r.error) voiceStatus.append(h('div', { class: 'sub' }, `[${r.status}${r.model ? ', ' + r.model : ''}] ${String(r.error).slice(0, 220)}`));
+    speakDevice(sample);
+  }
   const modeG = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'gemini' }); modeSel(); } });
   const modeD = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'device' }); modeSel(); } });
   const modeSel = () => { const m = settings.get().voiceMode; modeG.checked = m === 'gemini'; modeD.checked = m !== 'gemini'; voiceRow.hidden = m !== 'gemini'; };
@@ -353,7 +374,8 @@ async function settingsScreen() {
     voiceRow,
     h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, auto, 'Оля читает свои ответы вслух'),
     h('div', { class: 'field' }, h('label', {}, 'Скорость голоса планшета'), rate),
-    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => speak(sample) }, 'Проверить голос')),
+    h('div', { class: 'row' }, h('button', { class: 'btn', onclick: checkVoice }, 'Проверить голос')),
+    voiceStatus,
     h('p', { class: 'sub' }, hasCzechVoice() ? 'Чешский голос планшета найден.' : 'Чешский голос планшета не найден. В Android: Настройки → Синтез речи → Google → Установить голосовые данные → Čeština.'),
     h('p', { class: 'sub' }, canListen ? 'Распознавание речи доступно.' : 'Распознавание речи недоступно в этом браузере — открой приложение в Chrome.'));
   modeSel(); drawVoices();

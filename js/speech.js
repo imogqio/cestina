@@ -39,6 +39,11 @@ function deviceSpeak(text, slow, my) {
   });
 }
 
+export function speakDevice(text, { slow = false } = {}) {
+  const my = ++gen; stopGemini();
+  return deviceSpeak(text.replace(/_+/g, ' … '), slow, my);
+}
+
 export function speak(text, { slow = false, delay = 0, onlyIfGen } = {}) {
   if (!text) return Promise.resolve();
   if (onlyIfGen != null && onlyIfGen !== gen) return Promise.resolve();
