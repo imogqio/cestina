@@ -34,7 +34,7 @@ export async function getManifest() {
   return manifestCache;
 }
 
-export const BOOK_NAMES = { tb: 'Учебник', wb: 'Рабочая тетрадь' };
+export const BOOK_NAMES = { tb: 'Учебник', wb: 'Рабочая тетрадь 1', wb2: 'Рабочая тетрадь 2' };
 
 export async function importPack(file, onProgress) {
   const zip = await JSZip.loadAsync(file);
