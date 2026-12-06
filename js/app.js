@@ -3,7 +3,7 @@ import { icons } from './icons.js';
 import { progress, settings } from './store.js';
 import { LESSONS, loadLesson } from '../lessons/index.js';
 import { mountChat, errorText } from './chat.js';
-import { SCENARIOS, testKey, detectModel } from './jana.js';
+import { SCENARIOS, testKey, detectModel, activeModel } from './jana.js';
 import { importPack, getManifest, clearBooks, pageList, storageInfo, BOOK_NAMES } from './books.js';
 import { speak, stopSpeaking, hasCzechVoice, canListen } from './speech.js';
 
@@ -220,7 +220,7 @@ async function settingsScreen() {
       h('button', { class: 'btn primary', onclick: async () => {
         settings.set({ apiKey: key.value.trim(), model: model.value.trim() || 'gemini-flash-latest' });
         keyMsg.replaceChildren(h('span', { class: 'sub' }, 'Проверяю…'));
-        try { await testKey(); model.value = settings.get().model; keyMsg.replaceChildren(h('span', { class: 'ok-t' }, 'Работает! Модель: ' + settings.get().model)); }
+        try { await testKey(); model.value = settings.get().model; keyMsg.replaceChildren(h('span', { class: 'ok-t' }, 'Работает! Модель: ' + activeModel())); }
         catch (e) { keyMsg.replaceChildren(h('span', { class: 'err' }, errorText(e))); }
       } }, 'Сохранить и проверить'),
       h('button', { class: 'btn', onclick: async () => {

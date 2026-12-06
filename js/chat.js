@@ -121,6 +121,7 @@ function norm(s) { return s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replac
 export function errorText(e) {
   if (e.message === 'no-key') return 'Нет ключа Gemini — добавь его в настройках.';
   if (e.status === 'timeout') return 'Gemini не ответил за 30 секунд. Проверь интернет и попробуй ещё раз; если повторяется — в настройках нажми «Найти модель автоматически».';
+  if (e.status === 503 || e.status === 500) return 'Серверы Gemini сейчас перегружены (это у Google, не у тебя). Подожди минуту и отправь ещё раз.';
   if (e.status === 429) return 'Лимит бесплатных запросов на минуту/день исчерпан. Подожди минутку и попробуй снова.';
   if (e.status === 400 || e.status === 403) return 'Ключ не подходит: ' + e.message;
   if (!navigator.onLine || e.message === 'Failed to fetch') return 'Нет связи с Gemini — проверь интернет (для разговора с Олей он нужен).';

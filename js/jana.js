@@ -81,8 +81,8 @@ async function call(model, body) {
   return text;
 }
 
-// Finds a working Flash model for this key.
-export async function detectModel() {
+// Lists Flash models available for this key, best first.
+async function listFlashModels() {
   const r = await timedFetch(`${API}/models?pageSize=200`, { headers: headers() }, 20000);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data?.error?.message || r.statusText);
@@ -94,21 +94,44 @@ export async function detectModel() {
     const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
     return v * 10 - (/lite/.test(n) ? 3 : 0) - (/preview/.test(n) ? 1 : 0) + (/latest/.test(n) ? 0.5 : 0);
   };
-  names.sort((a, b) => score(b) - score(a));
+  return names.sort((a, b) => score(b) - score(a));
+}
+
+// Finds a working Flash model for this key.
+export async function detectModel() {
+  const names = await listFlashModels();
   if (names.includes('gemini-flash-latest')) return 'gemini-flash-latest';
   if (!names.length) throw new Error('Не нашла подходящую модель Flash для этого ключа.');
   return names[0];
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const busy = e => e.status === 503 || e.status === 500 || e.status === 'timeout' || (e.status === 429 && /overload|high demand|unavailable/i.test(e.message));
+let sessionModel = null; // a backup model used while the main one is overloaded
+
 async function callWithFallback(body) {
   const s = settings.get();
+  let model = sessionModel || s.model;
   try {
-    return await call(s.model, body);
+    return await call(model, body);
   } catch (e) {
-    if (e.status === 404 || e.status === 400 && /model/i.test(e.message)) {
+    if (e.status === 404 || (e.status === 400 && /model/i.test(e.message))) {
       const m = await detectModel();
       settings.set({ model: m });
       return await call(m, body);
+    }
+    if (!busy(e)) throw e;
+    // Overloaded: wait a moment and retry, then try other Flash models.
+    await sleep(1500);
+    try { return await call(model, body); } catch (e2) { if (!busy(e2)) throw e2; }
+    let others = [];
+    try { others = (await listFlashModels()).filter(n => n !== model).slice(0, 3); } catch {}
+    for (const m of others) {
+      try {
+        const out = await call(m, body);
+        sessionModel = m;
+        return out;
+      } catch (e3) { if (!busy(e3) && e3.status !== 404) throw e3; }
     }
     throw e;
   }
@@ -161,3 +184,5 @@ export async function testKey() {
   const body = { contents: [{ role: 'user', parts: [{ text: 'Odpověz jedním slovem: Ahoj' }] }] };
   return callWithFallback(body);
 }
+
+export function activeModel() { return sessionModel || settings.get().model; }
