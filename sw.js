@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION after every change so the tablet updates.
-const VERSION = 'v11';
+const VERSION = 'v13';
 const FILES = [
   "./",
   "fonts/caveat-cyrillic-500-normal.woff2",
@@ -36,6 +36,7 @@ const FILES = [
   "manifest.webmanifest",
   "style.css",
   "vendor/jszip.min.js",
+  "vendor/speech-sdk.min.js",
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

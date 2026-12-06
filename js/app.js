@@ -6,7 +6,7 @@ import { mountChat, errorText } from './chat.js';
 import { SCENARIOS, testKey, detectModel, activeModel } from './jana.js';
 import { importPack, getManifest, clearBooks, pageList, storageInfo, BOOK_NAMES } from './books.js';
 import { speak, speakDevice, stopSpeaking, hasCzechVoice, canListen } from './speech.js';
-import { VOICES, testGeminiVoice } from './tts.js';
+import { VOICES, testGeminiVoice, listAzureVoices } from './tts.js';
 
 const view = document.getElementById('view');
 const topTitle = document.getElementById('topTitle');
@@ -333,57 +333,109 @@ async function settingsScreen() {
 
   v.append(h('h2', {}, '3. Голос'));
   const sample = 'Dobrý den, jak se máte? Já jsem Olga a dnes si spolu budeme povídat česky.';
-  const voiceRow = h('div', { class: 'scen' });
-  const drawVoices = () => {
+  const voiceStatus = h('div', { style: 'margin:8px 0' });
+  const cardStyle = (on) => on ? 'border-width:2.5px;border-color:var(--ink)' : null;
+
+  // Gemini voices
+  const gemRow = h('div', { class: 'scen' });
+  const drawGem = () => {
     const cur = settings.get();
-    voiceRow.replaceChildren(...VOICES.map(vc => h('button', {
-      style: cur.geminiVoice === vc.id ? 'border-width:2.5px;border-color:var(--ink)' : null,
-      onclick: () => { settings.set({ geminiVoice: vc.id, voiceMode: 'gemini' }); modeSel(); drawVoices(); checkVoice(); },
+    gemRow.replaceChildren(...VOICES.map(vc => h('button', {
+      style: cardStyle(cur.geminiVoice === vc.id),
+      onclick: () => { settings.set({ geminiVoice: vc.id, voiceMode: 'gemini' }); modeSel(); drawGem(); checkVoice(); },
     }, h('b', {}, vc.id + (cur.geminiVoice === vc.id ? ' ✓' : '')), h('span', {}, vc.ru))));
   };
-  const voiceStatus = h('div', { style: 'margin:8px 0' });
+  const gemBox = h('div', {}, h('p', { class: 'sub' }, 'Бесплатно у Google всего около 10 фраз в день. Нажми на голос, чтобы послушать и выбрать.'), gemRow);
+
+  // Azure voices
+  const azKey = h('input', { type: 'password', value: s.azureKey, autocomplete: 'off', placeholder: 'ключ KEY 1 из Azure' });
+  const azRegion = h('input', { type: 'text', value: s.azureRegion, autocomplete: 'off', placeholder: 'westeurope' });
+  const azRow = h('div', { class: 'scen' });
+  const azMsg = h('div');
+  let azVoices = null;
+  const drawAz = () => {
+    const cur = settings.get();
+    if (!azVoices) { azRow.replaceChildren(); return; }
+    azRow.replaceChildren(...azVoices.map(vc => h('button', {
+      style: cardStyle(cur.azureVoice === vc.id),
+      onclick: () => { settings.set({ azureVoice: vc.id, voiceMode: 'azure' }); modeSel(); drawAz(); checkVoice(); },
+    }, h('b', {}, vc.name + (cur.azureVoice === vc.id ? ' ✓' : '')),
+       h('span', {}, (vc.gender === 'Female' ? 'женский' : 'мужской') + (vc.cz ? ' · чешский' : ' · многоязычный')))));
+  };
+  const loadAz = async () => {
+    settings.set({ azureKey: azKey.value.trim(), azureRegion: azRegion.value.trim() || 'westeurope', voiceMode: 'azure' });
+    modeSel();
+    azMsg.replaceChildren(h('span', { class: 'sub' }, 'Загружаю голоса из Azure…'));
+    try {
+      azVoices = await listAzureVoices(settings.get().azureKey, settings.get().azureRegion);
+      azMsg.replaceChildren(h('span', { class: 'ok-t' }, `Подключено! Голосов: ${azVoices.length}. Нажми на голос, чтобы послушать и выбрать.`));
+      drawAz();
+    } catch (e) {
+      azMsg.replaceChildren(h('span', { class: 'err' }, `Не получилось подключить Azure: ${e.message}${e.status ? ' [' + e.status + ']' : ''}. Проверь ключ и регион.`));
+    }
+  };
+  const azBox = h('div', {},
+    h('p', { class: 'sub' }, 'Бесплатно 500 000 символов в месяц — хватает на тысячи ответов Оли. Ключ и регион берутся в Azure → твой ресурс Speech → «Keys and Endpoint».'),
+    h('div', { class: 'field' }, h('label', {}, 'Ключ (KEY 1)'), azKey),
+    h('div', { class: 'field' }, h('label', {}, 'Регион (Location/Region), например westeurope'), azRegion),
+    h('button', { class: 'btn primary', onclick: loadAz }, 'Сохранить и загрузить голоса'),
+    azMsg, azRow);
+
   async function checkVoice() {
-    if (settings.get().voiceMode !== 'gemini' || !settings.get().apiKey) {
+    const st = settings.get();
+    const live = (st.voiceMode === 'gemini' && st.apiKey) || (st.voiceMode === 'azure' && st.azureKey);
+    if (!live) {
       voiceStatus.replaceChildren(h('span', { class: 'sub' }, 'Играет голос планшета.'));
       speakDevice(sample); return;
     }
-    voiceStatus.replaceChildren(h('span', { class: 'sub' }, 'Запрашиваю голос ' + settings.get().geminiVoice + ' у Google… (первый раз до 10–20 секунд)'));
+    const who = st.voiceMode === 'azure' ? 'Azure' : 'Google';
+    const vname = st.voiceMode === 'azure' ? st.azureVoice : st.geminiVoice;
+    voiceStatus.replaceChildren(h('span', { class: 'sub' }, `Запрашиваю голос ${vname} у ${who}…`));
     const r = await testGeminiVoice(sample);
     if (r && r.ok) {
-      voiceStatus.replaceChildren(h('span', { class: 'ok-t' }, `Играет живой голос ${settings.get().geminiVoice}` + (r.cached ? ' (из памяти планшета)' : '') + (r.model ? ` · ${r.model}` : '')));
+      voiceStatus.replaceChildren(h('span', { class: 'ok-t' }, `Играет живой голос ${vname}` + (r.cached ? ' (из памяти планшета)' : '') + (r.model && r.model !== vname ? ` · ${r.model}` : '')));
       return;
     }
-    const why = !r ? '' : r.daily ? 'Дневной бесплатный лимит живого голоса закончился: на бесплатном ключе Google даёт около 10 фраз в день. Завтра заработает снова; чтобы хватало на все разговоры, нужно включить оплату в AI Studio.'
-      : r.status === 429 ? 'Лимит живого голоса: на бесплатном ключе это 3 фразы в минуту и около 10 в день. Подожди минуту — уже озвученные фразы играют из памяти.'
-      : r.status === 'timeout' ? 'Google слишком долго отвечает. Попробуй ещё раз чуть позже.'
-      : r.status === 503 ? 'Серверы озвучки Google сейчас перегружены. Попробуй позже.'
+    const why = !r ? '' : r.daily ? 'Дневной бесплатный лимит живого голоса закончился: на бесплатном ключе Google даёт около 10 фраз в день. Завтра заработает снова.'
+      : r.status === 401 ? 'Azure не принял ключ: проверь ключ и регион.'
+      : r.status === 429 ? `Лимит ${who}. Подожди минуту — уже озвученные фразы играют из памяти.`
+      : r.status === 'timeout' ? `${who} слишком долго отвечает. Попробуй ещё раз.`
+      : r.status === 503 ? `Серверы ${who} сейчас перегружены. Попробуй позже.`
       : r.status === 'no-model' ? 'Для этого ключа Google не даёт моделей озвучки.'
-      : 'Ошибка Google.';
+      : `Ошибка ${who}.`;
     voiceStatus.replaceChildren(h('div', { class: 'err' }, 'Живой голос не сработал, поэтому играет голос планшета. ' + why));
     if (r && r.error) voiceStatus.append(h('div', { class: 'sub' }, `[${r.status}${r.model ? ', ' + r.model : ''}] ${String(r.error).slice(0, 220)}`));
     speakDevice(sample);
   }
   const scopeJ = h('input', { type: 'radio', name: 'vs', checked: s.voiceScope !== 'all', onchange: () => settings.set({ voiceScope: 'jana' }) });
   const scopeA = h('input', { type: 'radio', name: 'vs', checked: s.voiceScope === 'all', onchange: () => settings.set({ voiceScope: 'all' }) });
+  const modeA = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'azure' }); modeSel(); } });
   const modeG = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'gemini' }); modeSel(); } });
   const modeD = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'device' }); modeSel(); } });
-  const modeSel = () => { const m = settings.get().voiceMode; modeG.checked = m === 'gemini'; modeD.checked = m !== 'gemini'; voiceRow.hidden = m !== 'gemini'; };
+  const scopeBox = h('div', {},
+    h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, scopeJ, 'Живой голос только у Оли'),
+    h('label', { class: 'row', style: 'gap:10px' }, scopeA, 'Живой голос везде, и в уроках'));
+  const modeSel = () => {
+    const m = settings.get().voiceMode;
+    modeA.checked = m === 'azure'; modeG.checked = m === 'gemini'; modeD.checked = m !== 'azure' && m !== 'gemini';
+    azBox.hidden = m !== 'azure'; gemBox.hidden = m !== 'gemini'; scopeBox.hidden = m === 'device';
+  };
   const auto = h('input', { type: 'checkbox', checked: s.autoSpeak, onchange: () => settings.set({ autoSpeak: auto.checked }) });
   const rate = h('input', { type: 'range', min: '0.6', max: '1.2', step: '0.05', value: String(s.rate), oninput: () => settings.set({ rate: parseFloat(rate.value) }) });
   put(v,
-    h('label', { class: 'row', style: 'gap:10px' }, modeG, 'Живой голос Gemini (нужен интернет и ключ)'),
+    h('label', { class: 'row', style: 'gap:10px' }, modeA, 'Живой голос Microsoft Azure (бесплатно, много)'),
+    h('label', { class: 'row', style: 'gap:10px' }, modeG, 'Живой голос Gemini (бесплатно ~10 фраз в день)'),
     h('label', { class: 'row', style: 'gap:10px' }, modeD, 'Голос планшета (работает без интернета)'),
-    h('p', { class: 'sub' }, 'Нажми на голос, чтобы послушать и выбрать. Первый раз фраза озвучивается 1–3 секунды, потом сохраняется на планшете и играет сразу. Если бесплатный лимит закончится или пропадёт интернет, приложение само переключится на голос планшета.'),
-    voiceRow,
-    h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, scopeJ, 'Живой голос только у Оли (экономит бесплатный лимит)'),
-    h('label', { class: 'row', style: 'gap:10px' }, scopeA, 'Живой голос везде, и в уроках'),
+    azBox, gemBox, scopeBox,
+    h('p', { class: 'sub' }, 'Озвученные фразы сохраняются на планшете и потом играют сразу. Если лимит закончится или пропадёт интернет, приложение само переключится на голос планшета.'),
     h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, auto, 'Оля читает свои ответы вслух'),
     h('div', { class: 'field' }, h('label', {}, 'Скорость голоса планшета'), rate),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: checkVoice }, 'Проверить голос')),
     voiceStatus,
     h('p', { class: 'sub' }, hasCzechVoice() ? 'Чешский голос планшета найден.' : 'Чешский голос планшета не найден. В Android: Настройки → Синтез речи → Google → Установить голосовые данные → Čeština.'),
     h('p', { class: 'sub' }, canListen ? 'Распознавание речи доступно.' : 'Распознавание речи недоступно в этом браузере — открой приложение в Chrome.'));
-  modeSel(); drawVoices();
+  modeSel(); drawGem();
+  if (s.azureKey) listAzureVoices(s.azureKey, s.azureRegion).then(vs => { azVoices = vs; drawAz(); }).catch(() => {});
 
   v.append(h('h2', {}, '4. Прогресс'));
   const resetMsg = h('div');

@@ -11,7 +11,7 @@ function write(key, val) {
 
 export const settings = {
   get() {
-    return { apiKey: '', model: 'gemini-flash-latest', autoSpeak: true, rate: 0.9, voiceMode: 'gemini', geminiVoice: 'Despina', voiceScope: 'jana', ...read(KEY_S, {}) };
+    return { apiKey: '', model: 'gemini-flash-latest', autoSpeak: true, rate: 0.9, voiceMode: 'gemini', geminiVoice: 'Despina', voiceScope: 'jana', azureKey: '', azureRegion: 'westeurope', azureVoice: 'cs-CZ-VlastaNeural', ...read(KEY_S, {}) };
   },
   set(patch) { write(KEY_S, { ...settings.get(), ...patch }); },
 };

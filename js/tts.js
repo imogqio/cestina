@@ -73,10 +73,110 @@ export let lastTts = null; // { ok, model, error, status, daily } — shown in S
 // purpose: 'jana' for Olya's replies, 'lesson' for everything else.
 export const geminiVoiceAvailable = (purpose = 'lesson') => {
   const s = settings.get();
-  if (s.voiceMode !== 'gemini' || !s.apiKey || !navigator.onLine) return false;
+  if (!navigator.onLine) return false;
   if (purpose !== 'jana' && s.voiceScope === 'jana') return false;
+  if (s.voiceMode === 'azure') return !!(s.azureKey && s.azureRegion) && Date.now() > coolUntil;
+  if (s.voiceMode !== 'gemini' || !s.apiKey) return false;
   return Date.now() > coolUntil && Date.now() > dailyCool();
 };
+
+// ---- Microsoft Azure voices ----
+const azHost = (region) => `https://${region.trim().toLowerCase()}.tts.speech.microsoft.com`;
+const xmlEsc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// The browser may refuse a direct request (CORS); then we use Microsoft's official Speech SDK,
+// which talks to Azure over a WebSocket. It is loaded only when needed.
+let sdkP = null, viaSdk = false;
+function loadSdk() {
+  if (window.SpeechSDK) return Promise.resolve(window.SpeechSDK);
+  sdkP = sdkP || new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = 'vendor/speech-sdk.min.js';
+    el.onload = () => res(window.SpeechSDK);
+    el.onerror = () => { sdkP = null; rej(new Error('не загрузился модуль Azure')); };
+    document.head.append(el);
+  });
+  return sdkP;
+}
+async function sdkSynth(ssml, key, region) {
+  const sdk = await loadSdk();
+  const cfg = sdk.SpeechConfig.fromSubscription(key.trim(), region.trim().toLowerCase());
+  cfg.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Audio24Khz48KBitRateMonoMp3;
+  const synth = new sdk.SpeechSynthesizer(cfg, null);
+  return new Promise((res, rej) => synth.speakSsmlAsync(ssml, (r) => {
+    synth.close();
+    if (r.reason === sdk.ResultReason.SynthesizingAudioCompleted) return res(r.audioData);
+    const d = sdk.CancellationDetails.fromResult(r);
+    const msg = d.errorDetails || 'ошибка Azure';
+    rej(Object.assign(new Error(/401|auth|subscription|key/i.test(msg) ? 'неверный ключ или регион Azure' : msg),
+      { status: /401|auth|subscription|key/i.test(msg) ? 401 : /429|quota|throttl/i.test(msg) ? 429 : 'azure' }));
+  }, (err) => { synth.close(); rej(new Error(String(err))); }));
+}
+const AZ_DEFAULT = [
+  { id: 'cs-CZ-VlastaNeural', name: 'Vlasta', gender: 'Female', cz: true },
+  { id: 'cs-CZ-AntoninNeural', name: 'Antonín', gender: 'Male', cz: true },
+  { id: 'en-US-AvaMultilingualNeural', name: 'Ava', gender: 'Female', cz: false },
+  { id: 'en-US-EmmaMultilingualNeural', name: 'Emma', gender: 'Female', cz: false },
+  { id: 'de-DE-SeraphinaMultilingualNeural', name: 'Seraphina', gender: 'Female', cz: false },
+  { id: 'en-US-AndrewMultilingualNeural', name: 'Andrew', gender: 'Male', cz: false },
+];
+const azSsml = (voice, text, slow) => `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="cs-CZ"><voice name="${voice}"><lang xml:lang="cs-CZ"><prosody rate="${slow ? '-30%' : '-5%'}">${xmlEsc(text)}</prosody></lang></voice></speak>`;
+
+export async function listAzureVoices(key, region) {
+  let r;
+  try {
+    r = await fetch(`${azHost(region)}/cognitiveservices/voices/list`, { headers: { 'Ocp-Apim-Subscription-Key': key.trim() } });
+  } catch (e) {
+    if (!navigator.onLine) throw new Error('нет интернета');
+    // Direct request blocked: check the key through the SDK and offer the known voices.
+    await sdkSynth(azSsml('cs-CZ-VlastaNeural', 'Ahoj', false), key, region);
+    viaSdk = true;
+    return AZ_DEFAULT;
+  }
+  if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'неверный ключ или регион' : r.statusText || 'ошибка'), { status: r.status });
+  const all = await r.json();
+  const cz = all.filter(v => v.Locale === 'cs-CZ');
+  const multi = all.filter(v => /Multilingual/.test(v.ShortName) && (v.SecondaryLocaleList || []).includes('cs-CZ')).slice(0, 6);
+  return [...cz, ...multi].map(v => ({ id: v.ShortName, name: v.LocalName || v.DisplayName, gender: v.Gender, cz: v.Locale === 'cs-CZ' }));
+}
+
+async function fetchAzure(text, slow, signal) {
+  const s = settings.get();
+  const voice = s.azureVoice || 'cs-CZ-VlastaNeural';
+  const key = `az|${voice}|${slow ? 's' : 'n'}|${text}`;
+  const hit = await cacheGet(key);
+  if (hit) { lastTts = { ok: true, model: voice, cached: true }; return hit; }
+  const ssml = azSsml(voice, text, slow);
+  if (viaSdk) {
+    const out = { mp3: await sdkSynth(ssml, s.azureKey, s.azureRegion), model: voice };
+    cachePut(key, out); lastTts = { ok: true, model: voice };
+    return out;
+  }
+  let r;
+  try {
+    r = await fetch(`${azHost(s.azureRegion)}/cognitiveservices/v1`, {
+    method: 'POST', signal,
+    headers: {
+      'Ocp-Apim-Subscription-Key': s.azureKey.trim(),
+      'Content-Type': 'application/ssml+xml',
+      'X-Microsoft-OutputFormat': 'audio-24khz-48kbitrate-mono-mp3',
+    },
+    body: ssml,
+  });
+  } catch (e) {
+    if (e.name === 'AbortError' || !navigator.onLine) throw e;
+    viaSdk = true; // direct request blocked by the browser: switch to the SDK
+    return fetchAzure(text, slow, signal);
+  }
+  if (!r.ok) {
+    const msg = r.status === 401 ? 'неверный ключ или регион Azure' : r.status === 429 ? 'лимит Azure' : (await r.text().catch(() => '')) || r.statusText;
+    throw Object.assign(new Error(msg), { status: r.status, model: voice });
+  }
+  const out = { mp3: await r.arrayBuffer(), model: voice };
+  cachePut(key, out);
+  lastTts = { ok: true, model: voice };
+  return out;
+}
 const isDaily = e => e.status === 429 && /per_?day|PerDay|RPD|daily/i.test(e.message || '');
 
 function b64ToInt16(b64) {
@@ -151,23 +251,29 @@ export async function speakGemini(text, { slow = false, isCurrent = () => true }
   const timer = setTimeout(() => { me.timedOut = true; ctrl.abort(); }, 25000);
   let audio;
   try {
-    audio = await fetchAudio(text, slow, ctrl.signal);
+    audio = settings.get().voiceMode === 'azure' ? await fetchAzure(text, slow, ctrl.signal) : await fetchAudio(text, slow, ctrl.signal);
   } catch (e) {
     if (e.name === 'AbortError' && !me.timedOut) return; // stopped on purpose
-    if (me.timedOut) { e = Object.assign(new Error('Google не ответил за 25 секунд'), { status: 'timeout' }); }
-    const daily = isDaily(e);
+    if (me.timedOut) { e = Object.assign(new Error('сервис озвучки не ответил за 25 секунд'), { status: 'timeout' }); }
+    const daily = settings.get().voiceMode !== 'azure' && isDaily(e);
     lastTts = { ok: false, status: e.status, model: e.model, error: e.message, daily };
     if (daily) { try { localStorage.setItem('cz.tts.dailyUntil', String(Date.now() + 3 * 3600_000)); } catch {} }
     else if (e.status === 429 || e.status === 503 || e.status === 'timeout') coolUntil = Date.now() + 20_000;
     throw e;
   } finally { clearTimeout(timer); }
   if (current !== me || !isCurrent()) return;
-  const pcm = b64ToInt16(audio.b64);
   const c = audioCtx();
   if (c.state === 'suspended') { try { await c.resume(); } catch {} }
-  const buf = c.createBuffer(1, pcm.length, audio.rate);
-  const ch = buf.getChannelData(0);
-  for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  let buf;
+  if (audio.mp3) {
+    buf = await c.decodeAudioData(audio.mp3.slice(0));
+  } else {
+    const pcm = b64ToInt16(audio.b64);
+    buf = c.createBuffer(1, pcm.length, audio.rate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+  }
+  if (current !== me || !isCurrent()) return;
   const src = c.createBufferSource();
   src.buffer = buf;
   src.connect(c.destination);

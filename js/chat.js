@@ -56,11 +56,13 @@ export function mountChat(el, scenario, { onEnd } = {}) {
   let noted = false;
   function voiceNote() {
     const st = settings.get();
-    if (noted || destroyed || st.voiceMode !== 'gemini' || !lastTts || lastTts.ok) return;
+    if (noted || destroyed || st.voiceMode === 'device' || !lastTts || lastTts.ok) return;
     noted = true;
-    const why = lastTts.daily || lastTts.status === 429
+    const why = lastTts.daily
       ? 'бесплатный лимит живого голоса у Google на сегодня закончился (около 10 фраз в день). Завтра заработает снова.'
-      : lastTts.status === 'timeout' ? 'Google слишком долго готовил озвучку.'
+      : lastTts.status === 401 ? 'Azure не принял ключ — проверь его в настройках.'
+      : lastTts.status === 429 ? 'лимит живого голоса, попробую снова через минуту.'
+      : lastTts.status === 'timeout' ? 'сервис озвучки слишком долго отвечал.'
       : 'живой голос сейчас недоступен.';
     log.append(h('div', { class: 'sub', style: 'align-self:center' }, 'Сейчас звучит голос планшета: ' + why));
   }
