@@ -16,18 +16,39 @@ if ('speechSynthesis' in window) {
 
 export function hasCzechVoice() { return !!(voice || pickVoice()); }
 
-export function speak(text, { slow = false } = {}) {
+// Every stop bumps the generation, so speech that was scheduled earlier
+// (delayed, or waiting for an answer from Olya) never starts on a new screen.
+let gen = 0;
+export const speechGen = () => gen;
+
+export function speak(text, { slow = false, delay = 0, onlyIfGen } = {}) {
   if (!('speechSynthesis' in window) || !text) return Promise.resolve();
+  if (onlyIfGen != null && onlyIfGen !== gen) return Promise.resolve();
+  const my = ++gen;
+  const busy = speechSynthesis.speaking || speechSynthesis.pending;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/_+/g, ' … '));
   u.lang = 'cs-CZ';
   if (voice || pickVoice()) u.voice = voice;
   const base = settings.get().rate || 0.9;
   u.rate = slow ? Math.max(0.5, base - 0.35) : base;
-  return new Promise(res => { u.onend = res; u.onerror = res; speechSynthesis.speak(u); });
+  // Android Chrome sometimes ignores speak() right after cancel(), so wait a moment.
+  const wait = Math.max(delay, busy ? 120 : 0);
+  return new Promise(res => {
+    u.onend = res; u.onerror = res;
+    const go = () => { if (my === gen) speechSynthesis.speak(u); else res(); };
+    wait ? setTimeout(go, wait) : go();
+  });
 }
 
-export function stopSpeaking() { if ('speechSynthesis' in window) speechSynthesis.cancel(); }
+export function stopSpeaking() {
+  gen++;
+  const g = gen;
+  if ('speechSynthesis' in window) { speechSynthesis.cancel(); setTimeout(() => { if (g === gen && speechSynthesis.speaking) speechSynthesis.cancel(); }, 150); }
+}
+// Leaving the app or switching tabs also stops speech.
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopSpeaking(); });
+window.addEventListener('pagehide', stopSpeaking);
 
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 export const canListen = !!SR;

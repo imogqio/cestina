@@ -75,7 +75,7 @@ async function call(model, body) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = data?.error?.message || r.statusText;
-    const e = new Error(msg); e.status = r.status; throw e;
+    const e = new Error(msg); e.status = r.status; e.model = model; throw e;
   }
   const text = data?.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || '';
   return text;
@@ -106,12 +106,29 @@ export async function detectModel() {
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const busy = e => e.status === 503 || e.status === 500 || e.status === 'timeout' || (e.status === 429 && /overload|high demand|unavailable/i.test(e.message));
+const busy = e => e.status === 503 || e.status === 500 || e.status === 502 || e.status === 504 || e.status === 'timeout'
+  || (e.status === 429 && /overload|high demand|unavailable|resource/i.test(e.message));
 let sessionModel = null; // a backup model used while the main one is overloaded
+
+// Backup order: other model generations first (a different server pool), "lite" models last.
+function backups(all, current) {
+  const fam = n => (n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || n;
+  const out = [], seen = new Set([fam(current) + (/lite/.test(current) ? 'L' : '')]);
+  for (const lite of [false, true]) {
+    for (const n of all) {
+      if (n === current || /lite/.test(n) !== lite) continue;
+      const k = fam(n) + (lite ? 'L' : '');
+      if (seen.has(k)) continue;
+      seen.add(k); out.push(n);
+    }
+  }
+  return out.slice(0, 4);
+}
 
 async function callWithFallback(body) {
   const s = settings.get();
-  let model = sessionModel || s.model;
+  const model = sessionModel || s.model;
+  let lastErr;
   try {
     return await call(model, body);
   } catch (e) {
@@ -121,20 +138,26 @@ async function callWithFallback(body) {
       return await call(m, body);
     }
     if (!busy(e)) throw e;
-    // Overloaded: wait a moment and retry, then try other Flash models.
-    await sleep(1500);
-    try { return await call(model, body); } catch (e2) { if (!busy(e2)) throw e2; }
-    let others = [];
-    try { others = (await listFlashModels()).filter(n => n !== model).slice(0, 3); } catch {}
-    for (const m of others) {
-      try {
-        const out = await call(m, body);
-        sessionModel = m;
-        return out;
-      } catch (e3) { if (!busy(e3) && e3.status !== 404) throw e3; }
-    }
-    throw e;
+    lastErr = e;
   }
+  // Overloaded: first try other models right away, then retry the main one with pauses.
+  let others = [];
+  try { others = backups(await listFlashModels(), model); } catch {}
+  for (const m of others) {
+    try {
+      const out = await call(m, body);
+      sessionModel = m;
+      return out;
+    } catch (e) {
+      if (!busy(e) && e.status !== 404 && e.status !== 400) throw e;
+      lastErr = e;
+    }
+  }
+  for (const pause of [2000, 4000]) {
+    await sleep(pause);
+    try { return await call(model, body); } catch (e) { if (!busy(e)) throw e; lastErr = e; }
+  }
+  throw lastErr;
 }
 
 function parseJSON(text) {

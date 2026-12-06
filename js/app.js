@@ -1,6 +1,6 @@
 import { h, renderStep, addPage } from './exercises.js';
 import { icons } from './icons.js';
-import { progress, settings } from './store.js';
+import { progress, settings, mistakes } from './store.js';
 import { LESSONS, loadLesson } from '../lessons/index.js';
 import { mountChat, errorText } from './chat.js';
 import { SCENARIOS, testKey, detectModel, activeModel } from './jana.js';
@@ -12,6 +12,8 @@ const topTitle = document.getElementById('topTitle');
 const backBtn = document.getElementById('backBtn');
 backBtn.innerHTML = icons.back;
 let cleanup = null;
+// append() that skips empty parts (plain DOM append would print "null").
+const put = (el, ...kids) => el.append(...kids.flat().filter(k => k != null && k !== false));
 
 function screen(title, tab, back) {
   if (cleanup) { cleanup(); cleanup = null; }
@@ -38,6 +40,12 @@ async function home() {
     v.append(h('div', { class: 'continue' },
       h('div', { style: 'flex:1' }, h('div', { class: 'sub' }, 'Продолжить'), h('div', {}, `Урок ${n}. ${L.cz}`)),
       h('a', { class: 'btn primary', href: `#/lekce/${n}` }, 'Открыть')));
+  }
+  const nm = mistakes.active().length;
+  if (nm) {
+    v.append(h('div', { class: 'continue' },
+      h('div', { style: 'flex:1' }, h('div', { class: 'sub' }, 'Ошибки на повторение'), h('div', {}, `${nm} шт.`)),
+      h('a', { class: 'btn', href: '#/chyby/opakovat' }, 'Повторить')));
   }
   for (const level of ['A1', 'A2']) {
     v.append(h('h2', {}, 'Уровень ', level));
@@ -79,31 +87,34 @@ async function lesson(n) {
   v.append(ul);
 }
 
-// ---------- Section runner ----------
-async function runSection(n, idx) {
-  const L = await loadLesson(n);
-  const S = L.sections[idx];
-  if (!S) { location.hash = `#/lekce/${n}`; return; }
-  const v = screen(S.title, 'home', `#/lekce/${n}`);
-  progress.setLast(L.id, idx);
-  const queue = S.steps.map(s => ({ s, retry: false }));
+// ---------- Step runner (lessons and mistake review) ----------
+// items: [{ s: step, meta }]. onResult(item, ok) is called once per graded first try.
+function runSteps(v, items, { onResult, onFinish, retryWrong = true }) {
+  const queue = items.map(it => ({ ...it, retry: false }));
   let pos = 0, right = 0, graded = 0;
   const bar = h('i'); const prog = h('div', { class: 'progress' }, bar);
   const stage = h('div', { class: 'step' });
   v.append(prog, stage);
 
   async function show() {
+    stopSpeaking();
     bar.style.width = `${(pos / queue.length) * 100}%`;
     stage.replaceChildren();
     if (cleanup) { cleanup(); cleanup = null; }
-    if (pos >= queue.length) return finish();
-    const { s, retry } = queue[pos];
+    if (pos >= queue.length) return onFinish({ right, graded }, stage);
+    const item = queue[pos];
+    const { s, retry } = item;
     if (retry) stage.append(h('div', { class: 'hand', style: 'font-size:22px;color:var(--red)' }, 'Повторим ошибку'));
+    if (item.label) stage.append(h('div', { class: 'sub', style: 'margin-bottom:6px' }, item.label));
     const next = h('button', { class: 'btn primary', style: 'margin-top:18px', hidden: true, onclick: () => { pos++; show(); } }, 'Дальше');
+    let answered = false;
     const api = {
       finish(ok) {
-        if (ok !== null && !retry) { graded++; if (ok) right++; }
-        if (ok === false && !retry) queue.push({ s, retry: true });
+        if (!answered) {
+          answered = true;
+          if (ok !== null && !retry) { graded++; if (ok) right++; onResult && onResult(item, ok); }
+          if (ok === false && !retry && retryWrong) queue.push({ ...item, retry: true });
+        }
         next.hidden = false;
         if (s.type !== 'chat') setTimeout(() => next.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
       },
@@ -114,19 +125,107 @@ async function runSection(n, idx) {
     if (s.type === 'chat') renderChatStep(s, body, api);
     else await renderStep(s, body, api);
   }
-
-  function finish() {
-    progress.saveSection(L.id, idx, { right, total: graded });
-    const nextIdx = idx + 1 < L.sections.length ? idx + 1 : null;
-    stage.append(
-      h('div', { class: 'stamp g', style: 'font-size:40px;margin:10px 0 18px' }, 'Hotovo!'),
-      graded ? h('p', {}, `Правильно с первого раза: ${right} из ${graded}.`) : null,
-      S.outro ? h('p', { class: 'ru' }, S.outro) : null,
-      h('div', { class: 'row', style: 'margin-top:12px' },
-        nextIdx != null ? h('a', { class: 'btn primary', href: `#/lekce/${n}/${nextIdx}` }, 'Следующая часть') : null,
-        h('a', { class: 'btn', href: `#/lekce/${n}` }, 'К уроку')));
-  }
   show();
+}
+
+async function runSection(n, idx) {
+  const L = await loadLesson(n);
+  const S = L.sections[idx];
+  if (!S) { location.hash = `#/lekce/${n}`; return; }
+  const v = screen(S.title, 'home', `#/lekce/${n}`);
+  progress.setLast(L.id, idx);
+  runSteps(v, S.steps.map((s, i) => ({ s, id: `${L.id}:${idx}:${i}` })), {
+    onResult(item, ok) { if (ok === false) mistakes.addStep(item.id, n, item.s); },
+    onFinish({ right, graded }, stage) {
+      progress.saveSection(L.id, idx, { right, total: graded });
+      const nextIdx = idx + 1 < L.sections.length ? idx + 1 : null;
+      put(stage,
+        h('div', { class: 'stamp g', style: 'font-size:40px;margin:10px 0 18px' }, 'Hotovo!'),
+        graded ? h('p', {}, `Правильно с первого раза: ${right} из ${graded}.`) : null,
+        graded > right ? h('p', { class: 'ru' }, 'Ошибки сохранены в разделе «Ошибки» — повтори их позже.') : null,
+        S.outro ? h('p', { class: 'ru' }, S.outro) : null,
+        h('div', { class: 'row', style: 'margin-top:12px' },
+          nextIdx != null ? h('a', { class: 'btn primary', href: `#/lekce/${n}/${nextIdx}` }, 'Следующая часть') : null,
+          h('a', { class: 'btn', href: `#/lekce/${n}` }, 'К уроку')));
+    },
+  });
+}
+
+// ---------- Mistakes ----------
+function mistakeText(m) {
+  if (m.kind === 'chat') return m.correct;
+  const st = m.step;
+  if (st.type === 'choice' || st.type === 'listen') return st.cz && /_{2,}/.test(st.cz) ? st.cz.replace(/_{2,}/, st.answer) : `${st.ru || st.cz} → ${st.answer}`;
+  if (st.type === 'order') return st.answer;
+  if (st.type === 'type') return st.cz && /_{2,}/.test(st.cz) ? st.cz.replace(/_{2,}/, st.answers[0]) : st.answers[0];
+  if (st.type === 'match') return st.pairs.map(p => p.join(' — ')).join(' · ');
+  return st.cz || '';
+}
+
+// A review step for a mistake from a conversation: build the correct sentence again.
+function chatReviewStep(m) {
+  const words = m.correct.split(/\s+/);
+  if (words.length >= 2 && words.length <= 14) {
+    return { type: 'order', ru: `Ты сказала: «${m.said}». Собери правильно:`, answer: m.correct, explain: m.explain };
+  }
+  return { type: 'speak', ru: `Ты сказала: «${m.said}». Скажи правильно:`, cz: m.correct, explain: m.explain };
+}
+
+function mistakesScreen() {
+  const v = screen('Мои ошибки', 'chyby');
+  const act = mistakes.active();
+  const learned = mistakes.all().filter(m => m.learned).length;
+  v.append(h('h1', {}, 'Мои ошибки'),
+    h('p', {}, 'Сюда попадают задания, где ты ошиблась, и исправления Оли. Повторяй их: когда ответишь правильно, ошибка считается выученной.'));
+  if (!act.length) {
+    v.append(h('div', { class: 'card' }, h('p', { class: 'hand', style: 'font-size:26px;color:var(--green);margin:0' },
+      learned ? `Все ошибки выучены (${learned}) ✓` : 'Пока ошибок нет. Они появятся, когда будешь проходить уроки и говорить с Олей.')));
+    return;
+  }
+  v.append(h('div', { class: 'row', style: 'margin:10px 0 6px' },
+    h('a', { class: 'btn primary', href: '#/chyby/opakovat' }, `Повторить ошибки (${Math.min(act.length, 15)})`),
+    learned ? h('span', { class: 'sub' }, `Уже выучено: ${learned}`) : null));
+
+  const chat = act.filter(m => m.kind === 'chat').reverse();
+  const steps = act.filter(m => m.kind === 'step').reverse();
+  const item = (m) => {
+    const correct = mistakeText(m);
+    return h('li', {},
+      h('button', { class: 'icon-btn', 'aria-label': 'Прослушать', html: icons.speaker, onclick: () => speak(m.kind === 'step' && /→/.test(correct) && !/_{2,}/.test(m.step.cz || '') && m.step.answer ? m.step.answer : correct.split(' · ')[0]) }),
+      h('div', { class: 'w' },
+        m.kind === 'chat' ? h('div', { class: 'muted', style: 'text-decoration:line-through;text-decoration-color:var(--red)' }, m.said) : null,
+        h('span', { class: 'cz' }, correct),
+        m.kind === 'step' && m.step.ru && m.step.cz ? h('small', {}, m.step.ru) : null,
+        (m.explain || m.step?.explain) ? h('small', {}, m.explain || m.step.explain) : null,
+        h('small', { class: 'sub' }, (m.kind === 'chat' ? `Разговор: ${m.scenario || 'Оля'}` : `Урок ${m.lessonN}`) + (m.count > 1 ? ` · ошибалась ${m.count} раза` : ''))),
+      h('button', { class: 'btn small ghost', onclick: () => { mistakes.learned(m.id); mistakesScreen(); } }, 'Знаю'));
+  };
+  if (chat.length) { v.append(h('h2', {}, 'Из разговоров с Олей')); v.append(h('ul', { class: 'vocab' }, chat.map(item))); }
+  if (steps.length) { v.append(h('h2', {}, 'Из уроков')); v.append(h('ul', { class: 'vocab' }, steps.map(item))); }
+  v.append(h('p', { class: 'hand', style: 'font-size:24px;color:var(--red)' }, 'Самые частые ошибки выпиши в тетрадь на отдельную страницу ✎'));
+}
+
+function reviewMistakes() {
+  const act = mistakes.active();
+  if (!act.length) { location.hash = '#/chyby'; return; }
+  const v = screen('Повторяем ошибки', 'chyby', '#/chyby');
+  const pick = act.sort((a, b) => (b.count || 1) - (a.count || 1) || (a.date < b.date ? -1 : 1)).slice(0, 15)
+    .sort(() => Math.random() - 0.5);
+  runSteps(v, pick.map(m => ({ s: m.kind === 'chat' ? chatReviewStep(m) : m.step, id: m.id,
+    label: m.kind === 'chat' ? `Из разговора: ${m.scenario || 'Оля'}` : `Из урока ${m.lessonN}` })), {
+    retryWrong: false,
+    onResult(item, ok) { if (ok) mistakes.learned(item.id); else mistakes.all().find(x => x.id === item.id) && bump(item.id); },
+    onFinish({ right, graded }, stage) {
+      put(stage,
+        h('div', { class: 'stamp g', style: 'font-size:40px;margin:10px 0 18px' }, 'Hotovo!'),
+        h('p', {}, `Выучено сейчас: ${right} из ${graded}.`),
+        h('div', { class: 'row' }, h('a', { class: 'btn primary', href: '#/chyby' }, 'К ошибкам')));
+    },
+  });
+}
+function bump(id) {
+  const list = mistakes.all(); const m = list.find(x => x.id === id);
+  if (m) { m.count = (m.count || 1) + 1; m.date = new Date().toISOString(); localStorage.setItem('cz.mistakes.v1', JSON.stringify(list)); }
 }
 
 function renderChatStep(step, el, api) {
@@ -202,7 +301,7 @@ async function settingsScreen() {
       msg.replaceChildren(h('span', { class: 'err' }, 'Не получилось: ' + e.message));
     }
   });
-  v.append(status,
+  put(v, status,
     h('p', { class: 'sub' }, 'Файл kniha-balicek.zip хранится только на этом планшете и не выкладывается в интернет.'),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => file.click() }, m ? 'Загрузить заново' : 'Выбрать файл с книгами'),
       m ? h('button', { class: 'btn ghost', onclick: async () => { await clearBooks(); settingsScreen(); } }, 'Удалить книги') : null),
@@ -234,7 +333,7 @@ async function settingsScreen() {
   v.append(h('h2', {}, '3. Голос'));
   const auto = h('input', { type: 'checkbox', checked: s.autoSpeak, onchange: () => settings.set({ autoSpeak: auto.checked }) });
   const rate = h('input', { type: 'range', min: '0.6', max: '1.2', step: '0.05', value: String(s.rate), oninput: () => settings.set({ rate: parseFloat(rate.value) }) });
-  v.append(
+  put(v,
     h('label', { class: 'row', style: 'gap:10px' }, auto, 'Оля читает свои ответы вслух'),
     h('div', { class: 'field' }, h('label', {}, 'Скорость речи'), rate),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => speak('Dobrý den, jak se máte? Dnes se budeme učit česky.') }, 'Проверить голос')),
@@ -252,6 +351,8 @@ async function route() {
     if (parts[0] === 'jana' && parts[1]) return janaChat(parts[1]);
     if (parts[0] === 'jana') return janaHome();
     if (parts[0] === 'kniha') return await books(parts[1] || 'tb', parts[2]);
+    if (parts[0] === 'chyby' && parts[1] === 'opakovat') return reviewMistakes();
+    if (parts[0] === 'chyby') return mistakesScreen();
     if (parts[0] === 'nastaveni') return await settingsScreen();
     return await home();
   } catch (e) {

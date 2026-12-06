@@ -105,7 +105,7 @@ R.listen = (step, el, api) => {
   el.append(h('div', { class: 'row', style: 'margin:8px 0 20px' },
     h('button', { class: 'btn', onclick: () => speak(step.cz) }, h('span', { html: icons.play }), 'Слушать'),
     h('button', { class: 'btn', onclick: () => speak(step.cz, { slow: true }) }, h('span', { html: icons.slow }), 'Медленно')));
-  setTimeout(() => speak(step.cz), 300);
+  speak(step.cz, { delay: 300 });
   const opts = h('div', { class: 'options' });
   const buttons = shuffle(step.options).map(o => h('button', { class: 'opt', onclick: () => pick(o) }, o));
   opts.append(...buttons); el.append(opts);

@@ -2,11 +2,12 @@ import { h } from './exercises.js';
 import { icons } from './icons.js';
 import { speak, listen, canListen, stopSpeaking } from './speech.js';
 import { janaReply, janaSummary } from './jana.js';
-import { settings } from './store.js';
+import { settings, mistakes } from './store.js';
 
 // Renders a conversation with Jana into `el`. scenario: {title, prompt, start}
 export function mountChat(el, scenario, { onEnd } = {}) {
   const history = [];
+  let destroyed = false;
   const log = h('div', { class: 'chat' });
   const typing = h('div', { class: 'typing', hidden: true }, 'Оля пишет…');
   const inp = h('input', { class: 'textin', type: 'text', lang: 'cs', placeholder: 'Ответь по-чешски…', autocomplete: 'off', spellcheck: 'false' });
@@ -41,7 +42,7 @@ export function mountChat(el, scenario, { onEnd } = {}) {
         r.translation ? h('button', { class: 'btn small', onclick: () => { tr.hidden = !tr.hidden; } }, 'перевод') : null));
     log.append(b);
     b.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    if (settings.get().autoSpeak) speak(r.reply);
+    if (settings.get().autoSpeak && !destroyed) speak(r.reply);
   }
 
   function addMe(text) {
@@ -62,6 +63,7 @@ export function mountChat(el, scenario, { onEnd } = {}) {
     try {
       const r = await janaReply(scenario.prompt, history);
       if (r.correction && r.correction.trim() && norm(r.correction) !== norm(text)) {
+        mistakes.addChat(text, r.correction.trim(), r.explanation || '', scenario.title);
         mine.append(h('div', { class: 'corr' },
           h('div', { class: 'pen' }, 'Лучше: ', r.correction),
           r.explanation ? h('div', { class: 'why' }, r.explanation) : null,
@@ -113,12 +115,17 @@ export function mountChat(el, scenario, { onEnd } = {}) {
     }
   }
 
-  return { destroy() { stopSpeaking(); rec && rec.stop(); } };
+  return { destroy() { destroyed = true; stopSpeaking(); rec && rec.stop(); } };
 }
 
 function norm(s) { return s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim(); }
 
 export function errorText(e) {
+  const t = errorMain(e);
+  const code = e.status && e.status !== 'timeout' ? ` [${e.status}${e.model ? ', ' + e.model : ''}]` : '';
+  return t + code;
+}
+function errorMain(e) {
   if (e.message === 'no-key') return 'Нет ключа Gemini — добавь его в настройках.';
   if (e.status === 'timeout') return 'Gemini не ответил за 30 секунд. Проверь интернет и попробуй ещё раз; если повторяется — в настройках нажми «Найти модель автоматически».';
   if (e.status === 503 || e.status === 500) return 'Серверы Gemini сейчас перегружены (это у Google, не у тебя). Подожди минуту и отправь ещё раз.';

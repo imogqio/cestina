@@ -35,3 +35,32 @@ export const progress = {
     write(KEY_P, all);
   },
 };
+
+// Mistakes from lessons and from conversations with Olya, for later review.
+const KEY_M = 'cz.mistakes.v1';
+const normKey = (s) => s.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+export const mistakes = {
+  all() { return read(KEY_M, []); },
+  active() { return mistakes.all().filter(m => !m.learned); },
+  _save(list) { write(KEY_M, list.slice(-400)); },
+  _upsert(item) {
+    const list = mistakes.all();
+    const old = list.find(m => m.id === item.id);
+    if (old) {
+      Object.assign(old, item, { count: (old.count || 1) + 1, learned: false, date: new Date().toISOString() });
+    } else {
+      list.push({ ...item, count: 1, learned: false, date: new Date().toISOString() });
+    }
+    mistakes._save(list);
+  },
+  addStep(id, lessonN, step) { mistakes._upsert({ id, kind: 'step', lessonN, step }); },
+  addChat(said, correct, explain, scenario) {
+    mistakes._upsert({ id: 'chat:' + normKey(correct), kind: 'chat', said, correct, explain, scenario });
+  },
+  learned(id) {
+    const list = mistakes.all();
+    const m = list.find(x => x.id === id);
+    if (m) { m.learned = true; m.learnedAt = new Date().toISOString(); mistakes._save(list); }
+  },
+  remove(id) { mistakes._save(mistakes.all().filter(m => m.id !== id)); },
+};
