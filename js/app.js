@@ -422,16 +422,20 @@ async function settingsScreen() {
   };
   const auto = h('input', { type: 'checkbox', checked: s.autoSpeak, onchange: () => settings.set({ autoSpeak: auto.checked }) });
   const rate = h('input', { type: 'range', min: '0.6', max: '1.2', step: '0.05', value: String(s.rate), oninput: () => settings.set({ rate: parseFloat(rate.value) }) });
+  const liveOpen = settings.get().voiceMode !== 'device';
   put(v,
-    h('label', { class: 'row', style: 'gap:10px' }, modeA, 'Живой голос Microsoft Azure (бесплатно, много)'),
-    h('label', { class: 'row', style: 'gap:10px' }, modeG, 'Живой голос Gemini (бесплатно ~10 фраз в день)'),
-    h('label', { class: 'row', style: 'gap:10px' }, modeD, 'Голос планшета (работает без интернета)'),
-    azBox, gemBox, scopeBox,
-    h('p', { class: 'sub' }, 'Озвученные фразы сохраняются на планшете и потом играют сразу. Если лимит закончится или пропадёт интернет, приложение само переключится на голос планшета.'),
-    h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, auto, 'Оля читает свои ответы вслух'),
-    h('div', { class: 'field' }, h('label', {}, 'Скорость голоса планшета'), rate),
+    h('label', { class: 'row', style: 'gap:10px' }, auto, 'Оля читает свои ответы вслух'),
+    h('div', { class: 'field' }, h('label', {}, 'Скорость голоса'), rate),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: checkVoice }, 'Проверить голос')),
     voiceStatus,
+    h('details', { class: 'card', open: liveOpen || null },
+      h('summary', { style: 'cursor:pointer;font-family:var(--sans);font-size:16px' }, 'Живые голоса (дополнительно, нужен ключ)'),
+      h('div', { style: 'margin-top:10px' },
+        h('label', { class: 'row', style: 'gap:10px' }, modeD, 'Голос планшета (по умолчанию, без интернета)'),
+        h('label', { class: 'row', style: 'gap:10px' }, modeA, 'Живой голос Microsoft Azure'),
+        h('label', { class: 'row', style: 'gap:10px' }, modeG, 'Живой голос Gemini (бесплатно ~10 фраз в день)'),
+        azBox, gemBox, scopeBox,
+        h('p', { class: 'sub' }, 'Если лимит закончится или пропадёт интернет, приложение само переключится на голос планшета.'))),
     h('p', { class: 'sub' }, hasCzechVoice() ? 'Чешский голос планшета найден.' : 'Чешский голос планшета не найден. В Android: Настройки → Синтез речи → Google → Установить голосовые данные → Čeština.'),
     h('p', { class: 'sub' }, canListen ? 'Распознавание речи доступно.' : 'Распознавание речи недоступно в этом браузере — открой приложение в Chrome.'));
   modeSel(); drawGem();

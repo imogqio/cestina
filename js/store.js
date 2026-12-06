@@ -11,10 +11,12 @@ function write(key, val) {
 
 export const settings = {
   get() {
-    return { apiKey: '', model: 'gemini-flash-latest', autoSpeak: true, rate: 0.9, voiceMode: 'gemini', geminiVoice: 'Despina', voiceScope: 'jana', azureKey: '', azureRegion: 'westeurope', azureVoice: 'cs-CZ-VlastaNeural', ...read(KEY_S, {}) };
+    return { apiKey: '', model: 'gemini-flash-latest', autoSpeak: true, rate: 0.9, voiceMode: 'device', geminiVoice: 'Despina', voiceScope: 'jana', azureKey: '', azureRegion: 'westeurope', azureVoice: 'cs-CZ-VlastaNeural', ...read(KEY_S, {}) };
   },
   set(patch) { write(KEY_S, { ...settings.get(), ...patch }); },
 };
+// One-time switch back to the tablet voice (live voices stay available in Settings).
+if (settings.get().voiceV !== 2) settings.set({ voiceMode: 'device', voiceV: 2 });
 
 export const progress = {
   all() { return read(KEY_P, { lessons: {}, last: null }); },
