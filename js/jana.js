@@ -57,8 +57,19 @@ function headers() {
   return { 'Content-Type': 'application/json', 'x-goog-api-key': key };
 }
 
+async function timedFetch(url, opts, ms = 30000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } catch (e) {
+    if (e.name === 'AbortError') { const err = new Error('timeout'); err.status = 'timeout'; throw err; }
+    throw e;
+  } finally { clearTimeout(t); }
+}
+
 async function call(model, body) {
-  const r = await fetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
+  const r = await timedFetch(`${API}/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', headers: headers(), body: JSON.stringify(body),
   });
   const data = await r.json().catch(() => ({}));
@@ -72,7 +83,7 @@ async function call(model, body) {
 
 // Finds a working Flash model for this key.
 export async function detectModel() {
-  const r = await fetch(`${API}/models?pageSize=200`, { headers: headers() });
+  const r = await timedFetch(`${API}/models?pageSize=200`, { headers: headers() }, 20000);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data?.error?.message || r.statusText);
   const names = (data.models || [])
