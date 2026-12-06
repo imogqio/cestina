@@ -66,12 +66,18 @@ async function listModels(key) {
   return names;
 }
 
-let coolUntil = 0; // after a limit error, use the tablet voice for a short while
-export let lastTts = null; // { ok, model, error, status } — shown in Settings
-export const geminiVoiceAvailable = () => {
+// After a limit error, use the tablet voice for a while. A daily limit is remembered across restarts.
+let coolUntil = 0;
+const dailyCool = () => { try { return +localStorage.getItem('cz.tts.dailyUntil') || 0; } catch { return 0; } };
+export let lastTts = null; // { ok, model, error, status, daily } — shown in Settings and chat
+// purpose: 'jana' for Olya's replies, 'lesson' for everything else.
+export const geminiVoiceAvailable = (purpose = 'lesson') => {
   const s = settings.get();
-  return s.voiceMode === 'gemini' && !!s.apiKey && navigator.onLine && Date.now() > coolUntil;
+  if (s.voiceMode !== 'gemini' || !s.apiKey || !navigator.onLine) return false;
+  if (purpose !== 'jana' && s.voiceScope === 'jana') return false;
+  return Date.now() > coolUntil && Date.now() > dailyCool();
 };
+const isDaily = e => e.status === 429 && /per_?day|PerDay|RPD|daily/i.test(e.message || '');
 
 function b64ToInt16(b64) {
   const bin = atob(b64);
@@ -149,8 +155,10 @@ export async function speakGemini(text, { slow = false, isCurrent = () => true }
   } catch (e) {
     if (e.name === 'AbortError' && !me.timedOut) return; // stopped on purpose
     if (me.timedOut) { e = Object.assign(new Error('Google не ответил за 25 секунд'), { status: 'timeout' }); }
-    lastTts = { ok: false, status: e.status, model: e.model, error: e.message };
-    if (e.status === 429 || e.status === 503 || e.status === 'timeout') coolUntil = Date.now() + 20_000;
+    const daily = isDaily(e);
+    lastTts = { ok: false, status: e.status, model: e.model, error: e.message, daily };
+    if (daily) { try { localStorage.setItem('cz.tts.dailyUntil', String(Date.now() + 3 * 3600_000)); } catch {} }
+    else if (e.status === 429 || e.status === 503 || e.status === 'timeout') coolUntil = Date.now() + 20_000;
     throw e;
   } finally { clearTimeout(timer); }
   if (current !== me || !isCurrent()) return;
@@ -171,6 +179,7 @@ export async function speakGemini(text, { slow = false, isCurrent = () => true }
 // For the Settings check: always tries Gemini (ignores the pause after errors) and reports what happened.
 export async function testGeminiVoice(text) {
   coolUntil = 0;
+  try { localStorage.removeItem('cz.tts.dailyUntil'); } catch {}
   lastTts = null;
   try { await speakGemini(text); return lastTts || { ok: true }; }
   catch (e) { return lastTts || { ok: false, status: e.status, error: e.message }; }

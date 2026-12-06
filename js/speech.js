@@ -44,7 +44,7 @@ export function speakDevice(text, { slow = false } = {}) {
   return deviceSpeak(text.replace(/_+/g, ' … '), slow, my);
 }
 
-export function speak(text, { slow = false, delay = 0, onlyIfGen } = {}) {
+export function speak(text, { slow = false, delay = 0, onlyIfGen, purpose = 'lesson' } = {}) {
   if (!text) return Promise.resolve();
   if (onlyIfGen != null && onlyIfGen !== gen) return Promise.resolve();
   const my = ++gen;
@@ -53,7 +53,7 @@ export function speak(text, { slow = false, delay = 0, onlyIfGen } = {}) {
   const clean = text.replace(/_+/g, ' … ');
   const run = async () => {
     if (my !== gen) return;
-    if (geminiVoiceAvailable()) {
+    if (geminiVoiceAvailable(purpose)) {
       try { await speakGemini(clean, { slow, isCurrent: () => my === gen }); return; }
       catch (e) { if (my !== gen) return; console.warn('Gemini voice failed, using tablet voice:', e.message); }
     }

@@ -353,7 +353,8 @@ async function settingsScreen() {
       voiceStatus.replaceChildren(h('span', { class: 'ok-t' }, `Играет живой голос ${settings.get().geminiVoice}` + (r.cached ? ' (из памяти планшета)' : '') + (r.model ? ` · ${r.model}` : '')));
       return;
     }
-    const why = !r ? '' : r.status === 429 ? 'Бесплатный лимит озвучки исчерпан: у Google это всего несколько фраз в минуту и ограниченное число в день. Подожди минуту и попробуй снова — уже озвученные фразы будут играть из памяти.'
+    const why = !r ? '' : r.daily ? 'Дневной бесплатный лимит живого голоса закончился: на бесплатном ключе Google даёт около 10 фраз в день. Завтра заработает снова; чтобы хватало на все разговоры, нужно включить оплату в AI Studio.'
+      : r.status === 429 ? 'Лимит живого голоса: на бесплатном ключе это 3 фразы в минуту и около 10 в день. Подожди минуту — уже озвученные фразы играют из памяти.'
       : r.status === 'timeout' ? 'Google слишком долго отвечает. Попробуй ещё раз чуть позже.'
       : r.status === 503 ? 'Серверы озвучки Google сейчас перегружены. Попробуй позже.'
       : r.status === 'no-model' ? 'Для этого ключа Google не даёт моделей озвучки.'
@@ -362,6 +363,8 @@ async function settingsScreen() {
     if (r && r.error) voiceStatus.append(h('div', { class: 'sub' }, `[${r.status}${r.model ? ', ' + r.model : ''}] ${String(r.error).slice(0, 220)}`));
     speakDevice(sample);
   }
+  const scopeJ = h('input', { type: 'radio', name: 'vs', checked: s.voiceScope !== 'all', onchange: () => settings.set({ voiceScope: 'jana' }) });
+  const scopeA = h('input', { type: 'radio', name: 'vs', checked: s.voiceScope === 'all', onchange: () => settings.set({ voiceScope: 'all' }) });
   const modeG = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'gemini' }); modeSel(); } });
   const modeD = h('input', { type: 'radio', name: 'vm', onchange: () => { settings.set({ voiceMode: 'device' }); modeSel(); } });
   const modeSel = () => { const m = settings.get().voiceMode; modeG.checked = m === 'gemini'; modeD.checked = m !== 'gemini'; voiceRow.hidden = m !== 'gemini'; };
@@ -372,6 +375,8 @@ async function settingsScreen() {
     h('label', { class: 'row', style: 'gap:10px' }, modeD, 'Голос планшета (работает без интернета)'),
     h('p', { class: 'sub' }, 'Нажми на голос, чтобы послушать и выбрать. Первый раз фраза озвучивается 1–3 секунды, потом сохраняется на планшете и играет сразу. Если бесплатный лимит закончится или пропадёт интернет, приложение само переключится на голос планшета.'),
     voiceRow,
+    h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, scopeJ, 'Живой голос только у Оли (экономит бесплатный лимит)'),
+    h('label', { class: 'row', style: 'gap:10px' }, scopeA, 'Живой голос везде, и в уроках'),
     h('label', { class: 'row', style: 'gap:10px;margin-top:10px' }, auto, 'Оля читает свои ответы вслух'),
     h('div', { class: 'field' }, h('label', {}, 'Скорость голоса планшета'), rate),
     h('div', { class: 'row' }, h('button', { class: 'btn', onclick: checkVoice }, 'Проверить голос')),

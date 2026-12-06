@@ -1,6 +1,7 @@
 import { h } from './exercises.js';
 import { icons } from './icons.js';
 import { speak, listenLong, canListen, stopSpeaking } from './speech.js';
+import { lastTts } from './tts.js';
 import { janaReply, janaSummary } from './jana.js';
 import { settings, mistakes } from './store.js';
 
@@ -43,12 +44,25 @@ export function mountChat(el, scenario, { onEnd } = {}) {
       h('div', { class: 'cz' }, r.reply),
       tr,
       h('div', { class: 'tools' },
-        h('button', { class: 'icon-btn', 'aria-label': 'Прослушать', html: icons.speaker, onclick: () => speak(r.reply) }),
-        h('button', { class: 'icon-btn', 'aria-label': 'Медленно', html: icons.slow, onclick: () => speak(r.reply, { slow: true }) }),
+        h('button', { class: 'icon-btn', 'aria-label': 'Прослушать', html: icons.speaker, onclick: () => speak(r.reply, { purpose: 'jana' }) }),
+        h('button', { class: 'icon-btn', 'aria-label': 'Медленно', html: icons.slow, onclick: () => speak(r.reply, { slow: true, purpose: 'jana' }) }),
         r.translation ? h('button', { class: 'btn small', onclick: () => { tr.hidden = !tr.hidden; } }, 'перевод') : null));
     log.append(b);
     b.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    if (settings.get().autoSpeak && !destroyed) speak(r.reply);
+    if (settings.get().autoSpeak && !destroyed) speak(r.reply, { purpose: 'jana' }).then(voiceNote);
+  }
+
+  // Tells once per conversation why the tablet voice is playing instead of the live one.
+  let noted = false;
+  function voiceNote() {
+    const st = settings.get();
+    if (noted || destroyed || st.voiceMode !== 'gemini' || !lastTts || lastTts.ok) return;
+    noted = true;
+    const why = lastTts.daily || lastTts.status === 429
+      ? 'бесплатный лимит живого голоса у Google на сегодня закончился (около 10 фраз в день). Завтра заработает снова.'
+      : lastTts.status === 'timeout' ? 'Google слишком долго готовил озвучку.'
+      : 'живой голос сейчас недоступен.';
+    log.append(h('div', { class: 'sub', style: 'align-self:center' }, 'Сейчас звучит голос планшета: ' + why));
   }
 
   function addMe(text) {
@@ -73,7 +87,7 @@ export function mountChat(el, scenario, { onEnd } = {}) {
         mine.append(h('div', { class: 'corr' },
           h('div', { class: 'pen' }, 'Лучше: ', r.correction),
           r.explanation ? h('div', { class: 'why' }, r.explanation) : null,
-          h('div', { class: 'tools' }, h('button', { class: 'icon-btn', 'aria-label': 'Прослушать', html: icons.speaker, onclick: () => speak(r.correction) }))));
+          h('div', { class: 'tools' }, h('button', { class: 'icon-btn', 'aria-label': 'Прослушать', html: icons.speaker, onclick: () => speak(r.correction, { purpose: 'jana' }) }))));
       }
       addJana(r);
     } catch (e) {
