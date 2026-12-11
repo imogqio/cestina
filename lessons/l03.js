@@ -95,8 +95,8 @@ export default {
         { type: 'choice', cz: 'Já ___ kávu bez cukru.', options: ['piju', 'pije', 'piješ'], answer: 'piju' },
         { type: 'choice', cz: 'Co ___ dělat o víkendu?', ru: 'Спрашиваешь подругу (на «ты»).', options: ['chceš', 'chce', 'chci'], answer: 'chceš' },
         { type: 'choice', cz: 'Manžel ___ rád pivo.', options: ['má', 'mám', 'máš'], answer: 'má' },
-        { type: 'type', cz: 'jíst → oni ___', ru: 'Впиши форму глагола', answers: ['jedí', 'jí'] },
-        { type: 'type', cz: 'chtít → my ___', ru: 'Впиши форму глагола', answers: ['chceme'] },
+        { type: 'type', cz: 'jíst → oni ___', ru: 'Впиши форму глагола jíst — есть (они едят)', answers: ['jedí', 'jí'] },
+        { type: 'type', cz: 'chtít → my ___', ru: 'Впиши форму глагола chtít — хотеть (мы хотим)', answers: ['chceme'] },
       ],
     },
     {

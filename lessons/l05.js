@@ -85,7 +85,7 @@ export default {
         { type: 'choice', cz: 'Zítra ___ vstávat v pět, jedu do Prahy.', options: ['musím', 'můžu', 'umím'], answer: 'musím' },
         { type: 'choice', cz: 'Moje dcera ___ dobře plavat.', options: ['umí', 'musí', 'chce'], answer: 'umí' },
         { type: 'choice', cz: 'Kdy se ___ sejít?', ru: 'Спрашиваешь подругу: когда мы можем встретиться?', options: ['můžeme', 'můžou', 'může'], answer: 'můžeme' },
-        { type: 'type', cz: 'moct → já ___', ru: 'Впиши форму глагола', answers: ['můžu', 'mohu'] },
+        { type: 'type', cz: 'moct → já ___', ru: 'Впиши форму глагола moct — мочь (я могу)', answers: ['můžu', 'mohu'] },
         { type: 'order', ru: 'В понедельник мне нужно быть на работе в семь.', answer: 'V pondělí musím být v práci v sedm.' },
       ],
     },

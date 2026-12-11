@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION after every change so the tablet updates.
-const VERSION = 'v15';
+const VERSION = 'v16';
 const FILES = [
   "./",
   "fonts/caveat-cyrillic-500-normal.woff2",
@@ -36,7 +36,25 @@ const FILES = [
   "lessons/l03.js",
   "lessons/l04.js",
   "lessons/l05.js",
+  "lessons/l06.js",
+  "lessons/l07.js",
+  "lessons/l08.js",
+  "lessons/l09.js",
+  "lessons/l10.js",
+  "lessons/l11.js",
+  "lessons/l12.js",
+  "lessons/l13.js",
+  "lessons/l14.js",
+  "lessons/l15.js",
+  "lessons/l16.js",
+  "lessons/l17.js",
+  "lessons/l18.js",
+  "lessons/l19.js",
+  "lessons/l20.js",
+  "lessons/l21.js",
   "lessons/l22.js",
+  "lessons/l23.js",
+  "lessons/l24.js",
   "manifest.webmanifest",
   "style.css",
   "vendor/jszip.min.js",

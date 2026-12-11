@@ -59,7 +59,7 @@ export default {
       steps: [
         { type: 'note', title: 'Почти все глаголы — по трём образцам', html: `
 <table>
-<tr><th></th><th>-at (dělat)</th><th>-it / -et (mluvit)</th><th>-ovat (pracovat)</th></tr>
+<tr><th></th><th>-at (dělat — делать)</th><th>-it / -et (mluvit — говорить)</th><th>-ovat (pracovat — работать)</th></tr>
 <tr><td>já</td><td>dělám</td><td>mluvím</td><td>pracuju</td></tr>
 <tr><td>ty</td><td>děláš</td><td>mluvíš</td><td>pracuješ</td></tr>
 <tr><td>on / ona</td><td>dělá</td><td>mluví</td><td>pracuje</td></tr>
@@ -67,15 +67,22 @@ export default {
 <tr><td>vy</td><td>děláte</td><td>mluvíte</td><td>pracujete</td></tr>
 <tr><td>oni</td><td>dělají</td><td>mluví</td><td>pracujou</td></tr>
 </table>
-<p>Так же: <b>znát, hledat, mít (mám)</b> · <b>rozumět, bydlet, vidět, myslet</b> · <b>studovat, potřebovat, kupovat</b>.</p>
+<p>По тем же образцам:</p>
+<table>
+<tr><th>как dělat</th><th>как mluvit</th><th>как pracovat</th></tr>
+<tr><td>znát — знать (znám)</td><td>rozumět — понимать (rozumím)</td><td>studovat — учиться (studuju)</td></tr>
+<tr><td>hledat — искать (hledám)</td><td>bydlet — жить (bydlím)</td><td>potřebovat — нуждаться (potřebuju)</td></tr>
+<tr><td>mít — иметь (mám)</td><td>vidět — видеть (vidím)</td><td>kupovat — покупать (kupuju)</td></tr>
+<tr><td></td><td>myslet — думать (myslím)</td><td></td></tr>
+</table>
 <p class="tip">pracuju / pracuji — обе формы правильные. Pracuju — в разговоре, pracuji — в письме и официально.</p>` },
         { type: 'choice', cz: 'Kde ___? — Pracuju v nemocnici.', ru: 'Спрашиваешь подругу (на «ты»).', options: ['pracuješ', 'pracuje', 'pracujete'], answer: 'pracuješ' },
         { type: 'choice', cz: 'Já česky ___ dobře, ale mluvím špatně.', options: ['rozumím', 'rozumí', 'rozumíš'], answer: 'rozumím' },
         { type: 'choice', cz: 'Promiňte, ___ rusky?', ru: 'Спрашиваешь незнакомого человека.', options: ['mluvíte', 'mluvíš', 'mluví'], answer: 'mluvíte' },
         { type: 'choice', cz: 'Co ___ vaše děti? — Studujou.', options: ['dělají', 'děláte', 'dělá'], answer: 'dělají' },
-        { type: 'type', cz: 'pracovat → my ___', ru: 'Впиши форму глагола', answers: ['pracujeme'] },
-        { type: 'type', cz: 'bydlet → já ___', ru: 'Впиши форму глагола', answers: ['bydlím'] },
-        { type: 'type', cz: 'potřebovat → já ___', ru: 'Впиши форму глагола', answers: ['potřebuju', 'potřebuji'] },
+        { type: 'type', cz: 'pracovat → my ___', ru: 'Впиши форму глагола pracovat — работать (мы работаем)', answers: ['pracujeme'] },
+        { type: 'type', cz: 'bydlet → já ___', ru: 'Впиши форму глагола bydlet — жить (я живу)', answers: ['bydlím'] },
+        { type: 'type', cz: 'potřebovat → já ___', ru: 'Впиши форму глагола potřebovat — нуждаться (мне нужно)', answers: ['potřebuju', 'potřebuji'] },
         { type: 'order', ru: 'Я живу в Пардубице и работаю в магазине.', answer: 'Bydlím v Pardubicích a pracuju v obchodě.', alts: ['Bydlím v Pardubicích a pracuji v obchodě.'] },
       ],
     },
